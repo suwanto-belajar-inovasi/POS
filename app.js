@@ -1,179 +1,354 @@
 // app.js
 let cart = [];
+let paymentMethod = "Tunai";
+let storeSettings = { storeName: "TOKO SAYA", storeAddress: "", storePhone: "", receiptFooter: "", taxPercent: 0 };
+let chartInstance = null;
 
-const formatRp = (n) => "Rp " + Number(n || 0).toLocaleString("id-ID");
+const formatRp = (n) => "Rp " + Math.round(Number(n || 0)).toLocaleString("id-ID");
+
+async function initApp() {
+  lucide.createIcons();
+  await loadSettings();
+  showTab("kasir");
+}
+
+async function loadSettings() {
+  const rows = await db.settings.toArray();
+  rows.forEach(r => storeSettings[r.key] = r.value);
+  document.getElementById("sidebar-store-name").textContent = storeSettings.storeName;
+  document.getElementById("tax-label").textContent = storeSettings.taxPercent || 0;
+}
 
 function showTab(tab) {
-  ["kasir", "produk", "laporan"].forEach((id) => {
-    document.getElementById("tab-" + id).classList.toggle("hidden", id !== tab);
+  document.querySelectorAll(".tab-content").forEach(el => el.classList.add("hidden"));
+  document.getElementById("tab-" + tab).classList.remove("hidden");
+
+  document.querySelectorAll(".nav-btn").forEach(btn => {
+    const active = btn.dataset.tab === tab;
+    btn.className = `nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl transition ${active ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-slate-800"}`;
   });
+  document.querySelectorAll(".mob-btn").forEach(btn => {
+    const active = btn.dataset.tab === tab;
+    btn.className = `mob-btn flex flex-col items-center gap-1 ${active ? "text-blue-600" : "text-slate-500"}`;
+  });
+
   if (tab === "kasir") renderCashierProducts();
   if (tab === "produk") renderProductTable();
+  if (tab === "riwayat") renderHistory();
   if (tab === "laporan") renderReports();
+  if (tab === "pengaturan") fillSettingsForm();
+  lucide.createIcons();
 }
 
 // --- KASIR ---
 async function renderCashierProducts() {
   const q = document.getElementById("search-product").value.toLowerCase();
+  const cat = document.getElementById("filter-category").value;
   const products = await db.products.toArray();
-  const filtered = products.filter(p => p.name.toLowerCase().includes(q) || (p.sku || "").toLowerCase().includes(q));
 
-  const grid = document.getElementById("product-grid");
-  grid.innerHTML = filtered.map(p => `
-    <button onclick="addToCart(${p.id})" class="bg-white p-3 rounded-xl shadow text-left hover:ring-2 hover:ring-blue-500 transition">
-      <div class="font-bold text-sm line-clamp-2">${p.name}</div>
-      <div class="text-blue-600 font-bold mt-1">${formatRp(p.sellPrice)}</div>
-      <div class="text-xs text-slate-500 mt-1">Stok: ${p.stock}</div>
+  // Isi opsi kategori secara dinamis
+  const catSelect = document.getElementById("filter-category");
+  const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
+  if (catSelect.options.length - 1 !== categories.length) {
+    catSelect.innerHTML = `<option value="">Semua Kategori</option>` + categories.map(c => `<option value="${c}">${c}</option>`).join("");
+    catSelect.value = cat;
+  }
+
+  const filtered = products.filter(p =>
+    (p.name.toLowerCase().includes(q) || (p.sku || "").toLowerCase().includes(q)) &&
+    (!cat || p.category === cat)
+  );
+
+  document.getElementById("product-grid").innerHTML = filtered.map(p => `
+    <button onclick="addToCart(${p.id})" class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm text-left hover:border-blue-500 hover:shadow-md transition flex flex-col justify-between">
+      <div>
+        <span class="text-[10px] font-semibold px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full">${p.category || "Umum"}</span>
+        <div class="font-bold text-sm mt-2 line-clamp-2 text-slate-800">${p.name}</div>
+      </div>
+      <div class="mt-3 pt-2 border-t border-slate-50 flex justify-between items-end">
+        <span class="text-blue-600 font-bold text-sm">${formatRp(p.sellPrice)}</span>
+        <span class="text-[11px] font-medium ${p.stock <= 5 ? 'text-red-500' : 'text-slate-400'}">Stok: ${p.stock}</span>
+      </div>
     </button>
   `).join("");
 }
 
-async function addToCart(productId) {
-  const product = await db.products.get(productId);
-  if (!product || product.stock <= 0) return alert("Stok habis!");
-
-  const existing = cart.find(item => item.id === product.id);
-  if (existing) {
-    if (existing.qty >= product.stock) return alert("Melebihi stok tersedia!");
-    existing.qty++;
+async function addToCart(id) {
+  const p = await db.products.get(id);
+  if (!p || p.stock <= 0) return Swal.fire("Stok Habis", "Produk ini sedang tidak tersedia.", "warning");
+  const item = cart.find(i => i.id === p.id);
+  if (item) {
+    if (item.qty >= p.stock) return Swal.fire("Batas Stok", "Jumlah melebihi stok tersedia.", "info");
+    item.qty++;
   } else {
-    cart.push({ id: product.id, name: product.name, sellPrice: product.sellPrice, buyPrice: product.buyPrice, qty: 1 });
+    cart.push({ id: p.id, name: p.name, sellPrice: p.sellPrice, buyPrice: p.buyPrice, qty: 1 });
   }
   renderCart();
 }
 
+function updateQty(idx, delta) {
+  cart[idx].qty += delta;
+  if (cart[idx].qty <= 0) cart.splice(idx, 1);
+  renderCart();
+}
+
+function clearCart() {
+  cart = [];
+  document.getElementById("discount-input").value = 0;
+  document.getElementById("cash-input").value = "";
+  renderCart();
+}
+
+function getTotals() {
+  const subtotal = cart.reduce((s, i) => s + i.sellPrice * i.qty, 0);
+  const discount = Number(document.getElementById("discount-input").value || 0);
+  const taxable = Math.max(0, subtotal - discount);
+  const tax = Math.round(taxable * (Number(storeSettings.taxPercent || 0) / 100));
+  return { subtotal, discount, tax, total: taxable + tax };
+}
+
 function renderCart() {
   const container = document.getElementById("cart-items");
-  let total = 0;
-  container.innerHTML = cart.map((item, idx) => {
-    const subtotal = item.sellPrice * item.qty;
-    total += subtotal;
-    return `
-      <div class="flex justify-between items-center border-b pb-2">
-        <div>
-          <div class="font-semibold">${item.name}</div>
-          <div class="text-xs text-slate-500">${item.qty} x ${formatRp(item.sellPrice)}</div>
+  if (cart.length === 0) {
+    container.innerHTML = `<div class="text-center text-slate-400 py-8 text-xs">Keranjang masih kosong</div>`;
+  } else {
+    container.innerHTML = cart.map((item, idx) => `
+      <div class="flex justify-between items-center gap-2">
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold text-xs truncate">${item.name}</div>
+          <div class="text-[11px] text-slate-500">${formatRp(item.sellPrice)}</div>
         </div>
-        <div class="flex items-center gap-2">
-          <span class="font-semibold">${formatRp(subtotal)}</span>
-          <button onclick="removeFromCart(${idx})" class="text-red-500 font-bold px-1">×</button>
+        <div class="flex items-center gap-1.5 bg-slate-100 rounded-lg p-1">
+          <button onclick="updateQty(${idx}, -1)" class="w-6 h-6 bg-white rounded shadow-sm font-bold text-xs">-</button>
+          <span class="w-5 text-center text-xs font-bold">${item.qty}</span>
+          <button onclick="updateQty(${idx}, 1)" class="w-6 h-6 bg-white rounded shadow-sm font-bold text-xs">+</button>
         </div>
       </div>
-    `;
-  }).join("");
+    `).join("");
+  }
+
+  const { subtotal, tax, total } = getTotals();
+  document.getElementById("cart-subtotal").textContent = formatRp(subtotal);
+  document.getElementById("cart-tax").textContent = formatRp(tax);
   document.getElementById("cart-total").textContent = formatRp(total);
   calculateChange();
 }
 
-function removeFromCart(idx) {
-  cart.splice(idx, 1);
-  renderCart();
+function setPaymentMethod(method) {
+  paymentMethod = method;
+  document.querySelectorAll(".pay-btn").forEach(b => {
+    const active = b.dataset.method === method;
+    b.className = `pay-btn py-2 rounded-lg border text-xs font-semibold ${active ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-600 border-slate-200"}`;
+  });
+  document.getElementById("cash-section").classList.toggle("hidden", method !== "Tunai");
+}
+
+function setExactCash() {
+  document.getElementById("cash-input").value = getTotals().total;
+  calculateChange();
 }
 
 function calculateChange() {
-  const total = cart.reduce((sum, i) => sum + i.sellPrice * i.qty, 0);
+  const { total } = getTotals();
   const cash = Number(document.getElementById("cash-input").value || 0);
   document.getElementById("change-output").textContent = formatRp(Math.max(0, cash - total));
 }
 
 async function checkout() {
-  if (cart.length === 0) return alert("Keranjang masih kosong!");
-  const total = cart.reduce((sum, i) => sum + i.sellPrice * i.qty, 0);
-  const cash = Number(document.getElementById("cash-input").value || 0);
-  if (cash < total) return alert("Uang tunai kurang!");
+  if (cart.length === 0) return Swal.fire("Keranjang Kosong", "Pilih produk terlebih dahulu.", "warning");
+  const { subtotal, discount, tax, total } = getTotals();
+  const cash = paymentMethod === "Tunai" ? Number(document.getElementById("cash-input").value || 0) : total;
+  if (paymentMethod === "Tunai" && cash < total) return Swal.fire("Pembayaran Kurang", "Uang tunai lebih kecil dari total tagihan.", "error");
 
   const invoiceNo = "INV-" + Date.now().toString().slice(-6);
-  const txId = await db.transactions.add({
-    invoiceNo,
-    date: new Date().toISOString(),
-    total,
-    cash,
-    change: cash - total,
-    paymentMethod: "Tunai"
-  });
+  const tx = { invoiceNo, date: new Date().toISOString(), subtotal, discount, tax, total, cash, change: cash - total, paymentMethod };
+  const txId = await db.transactions.add(tx);
 
-  // Simpan detail & kurangi stok
   for (const item of cart) {
     await db.transactionItems.add({
-      transactionId: txId,
-      productId: item.id,
-      productName: item.name,
-      qty: item.qty,
-      price: item.sellPrice,
-      buyPrice: item.buyPrice,
-      subtotal: item.sellPrice * item.qty
+      transactionId: txId, productId: item.id, productName: item.name,
+      qty: item.qty, price: item.sellPrice, buyPrice: item.buyPrice, subtotal: item.sellPrice * item.qty
     });
     const prod = await db.products.get(item.id);
-    await db.products.update(item.id, { stock: prod.stock - item.qty });
+    if (prod) await db.products.update(item.id, { stock: Math.max(0, prod.stock - item.qty) });
   }
 
-  printReceipt(invoiceNo, cart, total, cash, cash - total);
-  cart = [];
-  document.getElementById("cash-input").value = "";
-  renderCart();
+  printReceipt(tx, cart);
+  clearCart();
   renderCashierProducts();
+  Swal.fire({ icon: "success", title: "Transaksi Berhasil", text: `No: ${invoiceNo}`, timer: 1500, showConfirmButton: false });
 }
 
-function printReceipt(invoiceNo, items, total, cash, change) {
-  const receipt = document.getElementById("receipt-area");
-  receipt.innerHTML = `
-    <div style="text-align:center; font-weight:bold;">TOKO SAYA</div>
-    <div style="text-align:center; margin-bottom:8px;">No: ${invoiceNo}<br>${new Date().toLocaleString("id-ID")}</div>
-    <hr>
-    ${items.map(i => `<div>${i.name}<br>${i.qty} x ${i.sellPrice} = ${i.qty * i.sellPrice}</div>`).join("")}
-    <hr>
-    <div>Total: ${formatRp(total)}</div>
-    <div>Tunai: ${formatRp(cash)}</div>
-    <div>Kembali: ${formatRp(change)}</div>
-    <div style="text-align:center; margin-top:8px;">Terima Kasih!</div>
+function printReceipt(tx, items) {
+  const area = document.getElementById("receipt-area");
+  area.innerHTML = `
+    <div style="text-align:center;">
+      <div style="font-weight:bold; font-size:13px;">${storeSettings.storeName}</div>
+      <div>${storeSettings.storeAddress}</div>
+      <div>${storeSettings.storePhone}</div>
+    </div>
+    <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
+    <div>No: ${tx.invoiceNo}<br>Tgl: ${new Date(tx.date).toLocaleString("id-ID")}<br>Bayar: ${tx.paymentMethod}</div>
+    <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
+    ${items.map(i => `<div>${i.name}<br>${i.qty} x ${(i.price || i.sellPrice).toLocaleString("id-ID")} = ${(i.qty * (i.price || i.sellPrice)).toLocaleString("id-ID")}</div>`).join("")}
+    <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
+    <div>Subtotal: ${formatRp(tx.subtotal)}</div>
+    ${tx.discount ? `<div>Diskon: -${formatRp(tx.discount)}</div>` : ""}
+    ${tx.tax ? `<div>Pajak: ${formatRp(tx.tax)}</div>` : ""}
+    <div style="font-weight:bold;">Total: ${formatRp(tx.total)}</div>
+    <div>Bayar: ${formatRp(tx.cash)}</div>
+    <div>Kembali: ${formatRp(tx.change)}</div>
+    <div style="text-align:center; margin-top:8px;">${storeSettings.receiptFooter}</div>
   `;
-  receipt.classList.remove("hidden");
   window.print();
-  receipt.classList.add("hidden");
 }
 
 // --- PRODUK ---
-async function saveProduct(e) {
-  e.preventDefault();
-  await db.products.add({
-    name: document.getElementById("p-name").value,
-    sku: document.getElementById("p-sku").value,
-    buyPrice: Number(document.getElementById("p-buy").value),
-    sellPrice: Number(document.getElementById("p-sell").value),
-    stock: Number(document.getElementById("p-stock").value)
+async function openProductModal(id = null) {
+  const p = id ? await db.products.get(id) : { name: "", sku: "", category: "Umum", buyPrice: "", sellPrice: "", stock: "" };
+  const { value: formValues } = await Swal.fire({
+    title: id ? "Edit Produk" : "Tambah Produk",
+    html: `
+      <input id="sw-name" class="swal2-input" placeholder="Nama Produk" value="${p.name}">
+      <input id="sw-sku" class="swal2-input" placeholder="SKU / Barcode" value="${p.sku || ""}">
+      <input id="sw-cat" class="swal2-input" placeholder="Kategori" value="${p.category || ""}">
+      <input id="sw-buy" type="number" class="swal2-input" placeholder="Harga Modal" value="${p.buyPrice}">
+      <input id="sw-sell" type="number" class="swal2-input" placeholder="Harga Jual" value="${p.sellPrice}">
+      <input id="sw-stock" type="number" class="swal2-input" placeholder="Stok" value="${p.stock}">
+    `,
+    focusConfirm: false,
+    showCancelButton: true,
+    confirmButtonText: "Simpan",
+    preConfirm: () => ({
+      name: document.getElementById("sw-name").value,
+      sku: document.getElementById("sw-sku").value,
+      category: document.getElementById("sw-cat").value || "Umum",
+      buyPrice: Number(document.getElementById("sw-buy").value),
+      sellPrice: Number(document.getElementById("sw-sell").value),
+      stock: Number(document.getElementById("sw-stock").value)
+    })
   });
-  e.target.reset();
-  renderProductTable();
+
+  if (formValues && formValues.name) {
+    if (id) await db.products.update(id, formValues);
+    else await db.products.add(formValues);
+    renderProductTable();
+  }
 }
 
 async function renderProductTable() {
   const products = await db.products.toArray();
   document.getElementById("product-table-body").innerHTML = products.map(p => `
-    <tr class="border-b">
-      <td class="p-2 font-medium">${p.name}</td>
-      <td class="p-2">${formatRp(p.buyPrice)}</td>
-      <td class="p-2">${formatRp(p.sellPrice)}</td>
-      <td class="p-2">${p.stock}</td>
-      <td class="p-2">
-        <button onclick="deleteProduct(${p.id})" class="text-red-600 text-xs hover:underline">Hapus</button>
+    <tr class="hover:bg-slate-50">
+      <td class="p-3.5 font-semibold">${p.name} <div class="text-xs text-slate-400 font-normal">${p.sku || "-"}</div></td>
+      <td class="p-3.5"><span class="text-xs bg-slate-100 px-2 py-1 rounded-full">${p.category}</span></td>
+      <td class="p-3.5">${formatRp(p.buyPrice)}</td>
+      <td class="p-3.5 font-semibold text-blue-600">${formatRp(p.sellPrice)}</td>
+      <td class="p-3.5 font-bold ${p.stock <= 5 ? 'text-red-500' : ''}">${p.stock}</td>
+      <td class="p-3.5 text-right space-x-2">
+        <button onclick="openProductModal(${p.id})" class="text-blue-600 hover:underline text-xs font-semibold">Edit</button>
+        <button onclick="deleteProduct(${p.id})" class="text-red-500 hover:underline text-xs font-semibold">Hapus</button>
       </td>
     </tr>
   `).join("");
 }
 
 async function deleteProduct(id) {
-  if (confirm("Hapus produk ini?")) {
+  const res = await Swal.fire({ title: "Hapus produk?", icon: "warning", showCancelButton: true, confirmButtonColor: "#ef4444", confirmButtonText: "Hapus" });
+  if (res.isConfirmed) {
     await db.products.delete(id);
     renderProductTable();
   }
 }
 
-// --- LAPORAN & BACKUP ---
+// --- RIWAYAT & EXPORT CSV ---
+async function renderHistory() {
+  const txs = (await db.transactions.toArray()).reverse();
+  document.getElementById("history-table-body").innerHTML = txs.map(t => `
+    <tr class="hover:bg-slate-50">
+      <td class="p-3.5 font-bold">${t.invoiceNo}</td>
+      <td class="p-3.5 text-xs text-slate-500">${new Date(t.date).toLocaleString("id-ID")}</td>
+      <td class="p-3.5"><span class="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded-full font-medium">${t.paymentMethod}</span></td>
+      <td class="p-3.5 font-bold">${formatRp(t.total)}</td>
+      <td class="p-3.5 text-right">
+        <button onclick="reprint(${t.id})" class="text-blue-600 hover:underline text-xs font-semibold">Cetak Ulang</button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+async function reprint(txId) {
+  const tx = await db.transactions.get(txId);
+  const items = await db.transactionItems.where("transactionId").equals(txId).toArray();
+  printReceipt(tx, items.map(i => ({ name: i.productName, qty: i.qty, price: i.price })));
+}
+
+async function exportTransactionsCSV() {
+  const txs = await db.transactions.toArray();
+  let csv = "No Struk,Tanggal,Metode,Subtotal,Diskon,Pajak,Total\n";
+  txs.forEach(t => {
+    csv += `${t.invoiceNo},${t.date},${t.paymentMethod},${t.subtotal},${t.discount},${t.tax},${t.total}\n`;
+  });
+  const blob = new Blob([csv], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `laporan-pos-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+}
+
+// --- LAPORAN & GRAFIK ---
 async function renderReports() {
   const txs = await db.transactions.toArray();
+  const items = await db.transactionItems.toArray();
   const omzet = txs.reduce((s, t) => s + t.total, 0);
+  const modal = items.reduce((s, i) => s + (i.buyPrice * i.qty), 0);
+
   document.getElementById("stat-tx").textContent = txs.length;
   document.getElementById("stat-omzet").textContent = formatRp(omzet);
+  document.getElementById("stat-profit").textContent = formatRp(omzet - modal);
+
+  // Data 7 hari terakhir
+  const labels = [], values = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    labels.push(d.toLocaleDateString("id-ID", { weekday: "short", day: "numeric" }));
+    values.push(txs.filter(t => t.date.startsWith(key)).reduce((s, t) => s + t.total, 0));
+  }
+
+  if (chartInstance) chartInstance.destroy();
+  chartInstance = new Chart(document.getElementById("salesChart"), {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [{ label: "Omzet (Rp)", data: values, backgroundColor: "#2563eb", borderRadius: 8 }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+  });
+}
+
+// --- PENGATURAN & BACKUP ---
+function fillSettingsForm() {
+  document.getElementById("set-name").value = storeSettings.storeName;
+  document.getElementById("set-phone").value = storeSettings.storePhone;
+  document.getElementById("set-address").value = storeSettings.storeAddress;
+  document.getElementById("set-footer").value = storeSettings.receiptFooter;
+  document.getElementById("set-tax").value = storeSettings.taxPercent;
+}
+
+async function saveSettings(e) {
+  e.preventDefault();
+  const data = [
+    { key: "storeName", value: document.getElementById("set-name").value },
+    { key: "storePhone", value: document.getElementById("set-phone").value },
+    { key: "storeAddress", value: document.getElementById("set-address").value },
+    { key: "receiptFooter", value: document.getElementById("set-footer").value },
+    { key: "taxPercent", value: document.getElementById("set-tax").value }
+  ];
+  await db.settings.bulkPut(data);
+  await loadSettings();
+  Swal.fire("Tersimpan", "Pengaturan toko berhasil diperbarui.", "success");
 }
 
 async function exportBackup() {
@@ -181,33 +356,32 @@ async function exportBackup() {
     products: await db.products.toArray(),
     transactions: await db.transactions.toArray(),
     transactionItems: await db.transactionItems.toArray(),
+    settings: await db.settings.toArray(),
     exportedAt: new Date().toISOString()
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url;
-  a.download = `backup-pos-${new Date().toISOString().slice(0, 10)}.json`;
+  a.href = URL.createObjectURL(blob);
+  a.download = `backup-pos-pro-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
 }
 
 async function importBackup(e) {
   const file = e.target.files[0];
   if (!file) return;
-  const text = await file.text();
-  const data = JSON.parse(text);
-
-  await db.transaction("rw", db.products, db.transactions, db.transactionItems, async () => {
+  const data = JSON.parse(await file.text());
+  await db.transaction("rw", db.products, db.transactions, db.transactionItems, db.settings, async () => {
     await db.products.clear();
     await db.transactions.clear();
     await db.transactionItems.clear();
+    await db.settings.clear();
     if (data.products) await db.products.bulkAdd(data.products);
     if (data.transactions) await db.transactions.bulkAdd(data.transactions);
     if (data.transactionItems) await db.transactionItems.bulkAdd(data.transactionItems);
+    if (data.settings) await db.settings.bulkAdd(data.settings);
   });
-  alert("Data berhasil direstore!");
-  renderReports();
+  await loadSettings();
+  Swal.fire("Berhasil", "Database berhasil dipulihkan!", "success");
 }
 
-// Jalankan awal
-renderCashierProducts();
+initApp();

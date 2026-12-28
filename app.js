@@ -1,7 +1,15 @@
 // app.js
 let cart = [];
 let paymentMethod = "Tunai";
-let storeSettings = { storeName: "TOKO SAYA", storeAddress: "", storePhone: "", receiptFooter: "", taxPercent: 0 };
+let storeSettings = {
+  storeName: "TOKO SAYA",
+  storeAddress: "",
+  storePhone: "",
+  receiptFooter: "",
+  taxPercent: 0,
+  qrisPayload: "",
+  qrisImage: ""
+};
 let chartInstance = null;
 
 // Variabel Scanner & Bluetooth Printer
@@ -19,23 +27,27 @@ async function initApp() {
 
 async function loadSettings() {
   const rows = await db.settings.toArray();
-  rows.forEach(r => storeSettings[r.key] = r.value);
+  rows.forEach((r) => (storeSettings[r.key] = r.value));
   document.getElementById("sidebar-store-name").textContent = storeSettings.storeName;
   document.getElementById("mobile-store-name").textContent = storeSettings.storeName;
   document.getElementById("tax-label").textContent = storeSettings.taxPercent || 0;
 }
 
 function showTab(tab) {
-  document.querySelectorAll(".tab-content").forEach(el => el.classList.add("hidden"));
+  document.querySelectorAll(".tab-content").forEach((el) => el.classList.add("hidden"));
   document.getElementById("tab-" + tab).classList.remove("hidden");
 
-  document.querySelectorAll(".nav-btn").forEach(btn => {
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
     const active = btn.dataset.tab === tab;
-    btn.className = `nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl transition ${active ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-slate-800"}`;
+    btn.className = `nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl transition ${
+      active ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-slate-800"
+    }`;
   });
-  document.querySelectorAll(".mob-btn").forEach(btn => {
+  document.querySelectorAll(".mob-btn").forEach((btn) => {
     const active = btn.dataset.tab === tab;
-    btn.className = `mob-btn flex flex-col items-center gap-1 ${active ? "text-blue-600" : "text-slate-500"}`;
+    btn.className = `mob-btn flex flex-col items-center gap-1 ${
+      active ? "text-blue-600" : "text-slate-500"
+    }`;
   });
 
   if (tab === "kasir") renderCashierProducts();
@@ -60,30 +72,44 @@ function speakNotification(text) {
 function openScannerModal() {
   document.getElementById("scanner-modal").classList.remove("hidden");
   html5QrCode = new Html5Qrcode("qr-reader");
-  html5QrCode.start(
-    { facingMode: "environment" },
-    { fps: 10, qrbox: { width: 250, height: 150 } },
-    async (decodedText) => {
-      await closeScannerModal();
-      const products = await db.products.toArray();
-      const match = products.find(p => (p.sku || "").toLowerCase() === decodedText.toLowerCase());
-      if (match) {
-        await addToCart(match.id);
-        speakNotification(match.name + " ditambahkan");
-      } else {
-        Swal.fire("Tidak Ditemukan", `Produk dengan barcode "${decodedText}" belum terdaftar.`, "warning");
-      }
-    },
-    () => {} // abaikan error frame
-  ).catch(err => {
-    closeScannerModal();
-    Swal.fire("Kamera Gagal", "Pastikan izin kamera diberikan dan akses menggunakan HTTPS.", "error");
-  });
+  html5QrCode
+    .start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 150 } },
+      async (decodedText) => {
+        await closeScannerModal();
+        const products = await db.products.toArray();
+        const match = products.find(
+          (p) => (p.sku || "").toLowerCase() === decodedText.toLowerCase()
+        );
+        if (match) {
+          await addToCart(match.id);
+          speakNotification(match.name + " ditambahkan");
+        } else {
+          Swal.fire(
+            "Tidak Ditemukan",
+            `Produk dengan barcode "${decodedText}" belum terdaftar.`,
+            "warning"
+          );
+        }
+      },
+      () => {}
+    )
+    .catch(() => {
+      closeScannerModal();
+      Swal.fire(
+        "Kamera Gagal",
+        "Pastikan izin kamera diberikan dan akses menggunakan HTTPS.",
+        "error"
+      );
+    });
 }
 
 async function closeScannerModal() {
   if (html5QrCode) {
-    try { await html5QrCode.stop(); } catch (e) {}
+    try {
+      await html5QrCode.stop();
+    } catch (e) {}
     html5QrCode = null;
   }
   document.getElementById("scanner-modal").classList.add("hidden");
@@ -92,7 +118,11 @@ async function closeScannerModal() {
 // --- BLUETOOTH THERMAL PRINTER 58MM (WEB BLUETOOTH API) ---
 async function connectBluetoothPrinter() {
   if (!navigator.bluetooth) {
-    return Swal.fire("Tidak Didukung", "Browser ini tidak mendukung Web Bluetooth. Gunakan Google Chrome di Android/PC.", "warning");
+    return Swal.fire(
+      "Tidak Didukung",
+      "Browser ini tidak mendukung Web Bluetooth. Gunakan Google Chrome di Android/PC.",
+      "warning"
+    );
   }
   try {
     btDevice = await navigator.bluetooth.requestDevice({
@@ -125,7 +155,7 @@ async function printViaBluetooth(tx, items) {
   text += `Tgl: ${new Date(tx.date).toLocaleString("id-ID")}\n`;
   text += `Metode: ${tx.paymentMethod}\n`;
   text += line;
-  items.forEach(i => {
+  items.forEach((i) => {
     const price = i.price || i.sellPrice;
     text += `${i.name}\n`;
     text += `${i.qty} x ${price.toLocaleString("id-ID")} = ${(i.qty * price).toLocaleString("id-ID")}\n`;
@@ -143,10 +173,104 @@ async function printViaBluetooth(tx, items) {
 
   const encoder = new TextEncoder();
   const data = encoder.encode(text);
-  // Kirim per chunk 100 byte agar buffer printer tidak penuh
   for (let i = 0; i < data.length; i += 100) {
     await btCharacteristic.writeValue(data.slice(i, i + 100));
   }
+}
+
+// --- QRIS DINAMIS & GAMBAR QRIS TOKO ---
+function crc16ccitt(str) {
+  let crc = 0xffff;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      crc = crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1;
+    }
+  }
+  return (crc & 0xffff).toString(16).toUpperCase().padStart(4, "0");
+}
+
+function generateDynamicQris(staticPayload, amount) {
+  if (!staticPayload || staticPayload.length < 20) return null;
+  let payload = staticPayload.trim().slice(0, -4).replace("010211", "010212");
+  const amtStr = String(Math.round(amount));
+  const tag54 = "54" + String(amtStr.length).padStart(2, "0") + amtStr;
+  const idx = payload.indexOf("5802ID");
+  if (idx === -1) return staticPayload;
+  const combined = payload.slice(0, idx) + tag54 + payload.slice(idx);
+  return combined + crc16ccitt(combined);
+}
+
+function renderQrisBox() {
+  const { total } = getTotals();
+  document.getElementById("qris-amount-label").textContent = formatRp(total);
+  const imgEl = document.getElementById("qris-static-img");
+  const qrBox = document.getElementById("qris-dynamic-canvas");
+  qrBox.innerHTML = "";
+
+  if (storeSettings.qrisPayload && total > 0) {
+    imgEl.classList.add("hidden");
+    const dynamicStr = generateDynamicQris(storeSettings.qrisPayload, total);
+    new QRCode(qrBox, { text: dynamicStr, width: 150, height: 150 });
+  } else if (storeSettings.qrisImage) {
+    imgEl.src = storeSettings.qrisImage;
+    imgEl.classList.remove("hidden");
+  } else {
+    imgEl.classList.add("hidden");
+    qrBox.innerHTML = `<div class="text-[11px] text-slate-400 py-4">Belum ada QRIS. Atur di menu <b>Pengaturan</b>.</div>`;
+  }
+}
+
+function openQrisModal() {
+  const { total } = getTotals();
+  Swal.fire({
+    title: `QRIS - ${formatRp(total)}`,
+    html: `<div id="sw-qris-big" class="flex justify-center my-2"></div>`,
+    confirmButtonText: "Tutup",
+    didOpen: () => {
+      const box = document.getElementById("sw-qris-big");
+      if (storeSettings.qrisPayload && total > 0) {
+        new QRCode(box, {
+          text: generateDynamicQris(storeSettings.qrisPayload, total),
+          width: 240,
+          height: 240
+        });
+      } else if (storeSettings.qrisImage) {
+        box.innerHTML = `<img src="${storeSettings.qrisImage}" class="max-h-72 rounded-xl border" />`;
+      } else {
+        box.innerHTML = `<p class="text-sm text-slate-500">QRIS belum diatur di menu Pengaturan.</p>`;
+      }
+    }
+  });
+}
+
+async function saveQrisPayload() {
+  const val = document.getElementById("set-qris-payload").value.trim();
+  await db.settings.put({ key: "qrisPayload", value: val });
+  storeSettings.qrisPayload = val;
+  Swal.fire("Tersimpan", "String QRIS Dinamis berhasil disimpan.", "success");
+}
+
+function uploadQrisImage(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    const base64 = e.target.result;
+    await db.settings.put({ key: "qrisImage", value: base64 });
+    storeSettings.qrisImage = base64;
+    const prev = document.getElementById("set-qris-preview");
+    prev.src = base64;
+    prev.classList.remove("hidden");
+    Swal.fire("Berhasil", "Gambar QRIS toko tersimpan.", "success");
+  };
+  reader.readAsDataURL(file);
+}
+
+async function removeQrisImage() {
+  await db.settings.delete("qrisImage");
+  storeSettings.qrisImage = "";
+  document.getElementById("set-qris-preview").classList.add("hidden");
 }
 
 // --- KASIR ---
@@ -156,18 +280,23 @@ async function renderCashierProducts() {
   const products = await db.products.toArray();
 
   const catSelect = document.getElementById("filter-category");
-  const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
+  const categories = [...new Set(products.map((p) => p.category).filter(Boolean))];
   if (catSelect.options.length - 1 !== categories.length) {
-    catSelect.innerHTML = `<option value="">Semua Kategori</option>` + categories.map(c => `<option value="${c}">${c}</option>`).join("");
+    catSelect.innerHTML =
+      `<option value="">Semua Kategori</option>` +
+      categories.map((c) => `<option value="${c}">${c}</option>`).join("");
     catSelect.value = cat;
   }
 
-  const filtered = products.filter(p =>
-    (p.name.toLowerCase().includes(q) || (p.sku || "").toLowerCase().includes(q)) &&
-    (!cat || p.category === cat)
+  const filtered = products.filter(
+    (p) =>
+      (p.name.toLowerCase().includes(q) || (p.sku || "").toLowerCase().includes(q)) &&
+      (!cat || p.category === cat)
   );
 
-  document.getElementById("product-grid").innerHTML = filtered.map(p => `
+  document.getElementById("product-grid").innerHTML = filtered
+    .map(
+      (p) => `
     <button onclick="addToCart(${p.id})" class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm text-left hover:border-blue-500 hover:shadow-md transition flex flex-col justify-between">
       <div>
         <span class="text-[10px] font-semibold px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full">${p.category || "Umum"}</span>
@@ -175,21 +304,31 @@ async function renderCashierProducts() {
       </div>
       <div class="mt-3 pt-2 border-t border-slate-50 flex justify-between items-end">
         <span class="text-blue-600 font-bold text-sm">${formatRp(p.sellPrice)}</span>
-        <span class="text-[11px] font-medium ${p.stock <= 5 ? 'text-red-500' : 'text-slate-400'}">Stok: ${p.stock}</span>
+        <span class="text-[11px] font-medium ${p.stock <= 5 ? "text-red-500" : "text-slate-400"}">Stok: ${p.stock}</span>
       </div>
     </button>
-  `).join("");
+  `
+    )
+    .join("");
 }
 
 async function addToCart(id) {
   const p = await db.products.get(id);
-  if (!p || p.stock <= 0) return Swal.fire("Stok Habis", "Produk ini sedang tidak tersedia.", "warning");
-  const item = cart.find(i => i.id === p.id);
+  if (!p || p.stock <= 0)
+    return Swal.fire("Stok Habis", "Produk ini sedang tidak tersedia.", "warning");
+  const item = cart.find((i) => i.id === p.id);
   if (item) {
-    if (item.qty >= p.stock) return Swal.fire("Batas Stok", "Jumlah melebihi stok tersedia.", "info");
+    if (item.qty >= p.stock)
+      return Swal.fire("Batas Stok", "Jumlah melebihi stok tersedia.", "info");
     item.qty++;
   } else {
-    cart.push({ id: p.id, name: p.name, sellPrice: p.sellPrice, buyPrice: p.buyPrice, qty: 1 });
+    cart.push({
+      id: p.id,
+      name: p.name,
+      sellPrice: p.sellPrice,
+      buyPrice: p.buyPrice,
+      qty: 1
+    });
   }
   renderCart();
 }
@@ -220,7 +359,9 @@ function renderCart() {
   if (cart.length === 0) {
     container.innerHTML = `<div class="text-center text-slate-400 py-8 text-xs">Keranjang masih kosong</div>`;
   } else {
-    container.innerHTML = cart.map((item, idx) => `
+    container.innerHTML = cart
+      .map(
+        (item, idx) => `
       <div class="flex justify-between items-center gap-2">
         <div class="flex-1 min-w-0">
           <div class="font-semibold text-xs truncate">${item.name}</div>
@@ -232,7 +373,9 @@ function renderCart() {
           <button onclick="updateQty(${idx}, 1)" class="w-6 h-6 bg-white rounded shadow-sm font-bold text-xs">+</button>
         </div>
       </div>
-    `).join("");
+    `
+      )
+      .join("");
   }
 
   const { subtotal, tax, total } = getTotals();
@@ -240,15 +383,22 @@ function renderCart() {
   document.getElementById("cart-tax").textContent = formatRp(tax);
   document.getElementById("cart-total").textContent = formatRp(total);
   calculateChange();
+  if (paymentMethod === "QRIS") renderQrisBox();
 }
 
 function setPaymentMethod(method) {
   paymentMethod = method;
-  document.querySelectorAll(".pay-btn").forEach(b => {
+  document.querySelectorAll(".pay-btn").forEach((b) => {
     const active = b.dataset.method === method;
-    b.className = `pay-btn py-2 rounded-lg border text-xs font-semibold ${active ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-600 border-slate-200"}`;
+    b.className = `pay-btn py-2 rounded-lg border text-xs font-semibold ${
+      active
+        ? "bg-blue-600 text-white border-blue-600"
+        : "bg-white text-slate-600 border-slate-200"
+    }`;
   });
   document.getElementById("cash-section").classList.toggle("hidden", method !== "Tunai");
+  document.getElementById("qris-section").classList.toggle("hidden", method !== "QRIS");
+  if (method === "QRIS") renderQrisBox();
 }
 
 function setExactCash() {
@@ -263,28 +413,46 @@ function calculateChange() {
 }
 
 async function checkout() {
-  if (cart.length === 0) return Swal.fire("Keranjang Kosong", "Pilih produk terlebih dahulu.", "warning");
+  if (cart.length === 0)
+    return Swal.fire("Keranjang Kosong", "Pilih produk terlebih dahulu.", "warning");
   const { subtotal, discount, tax, total } = getTotals();
-  const cash = paymentMethod === "Tunai" ? Number(document.getElementById("cash-input").value || 0) : total;
-  if (paymentMethod === "Tunai" && cash < total) return Swal.fire("Pembayaran Kurang", "Uang tunai lebih kecil dari total tagihan.", "error");
+  const cash =
+    paymentMethod === "Tunai" ? Number(document.getElementById("cash-input").value || 0) : total;
+  if (paymentMethod === "Tunai" && cash < total)
+    return Swal.fire("Pembayaran Kurang", "Uang tunai lebih kecil dari total tagihan.", "error");
 
   const invoiceNo = "INV-" + Date.now().toString().slice(-6);
-  const tx = { invoiceNo, date: new Date().toISOString(), subtotal, discount, tax, total, cash, change: cash - total, paymentMethod };
+  const tx = {
+    invoiceNo,
+    date: new Date().toISOString(),
+    subtotal,
+    discount,
+    tax,
+    total,
+    cash,
+    change: cash - total,
+    paymentMethod
+  };
   const txId = await db.transactions.add(tx);
 
   for (const item of cart) {
     await db.transactionItems.add({
-      transactionId: txId, productId: item.id, productName: item.name,
-      qty: item.qty, price: item.sellPrice, buyPrice: item.buyPrice, subtotal: item.sellPrice * item.qty
+      transactionId: txId,
+      productId: item.id,
+      productName: item.name,
+      qty: item.qty,
+      price: item.sellPrice,
+      buyPrice: item.buyPrice,
+      subtotal: item.sellPrice * item.qty
     });
     const prod = await db.products.get(item.id);
     if (prod) await db.products.update(item.id, { stock: Math.max(0, prod.stock - item.qty) });
   }
 
-  // Notifikasi Suara Pembayaran Berhasil
-  speakNotification(`Pembayaran ${paymentMethod} sebesar ${total.toLocaleString("id-ID")} rupiah berhasil diterima`);
+  speakNotification(
+    `Pembayaran ${paymentMethod} sebesar ${total.toLocaleString("id-ID")} rupiah berhasil diterima`
+  );
 
-  // Cetak via Bluetooth jika terhubung, jika tidak fallback ke window.print()
   if (btCharacteristic) {
     await printViaBluetooth(tx, cart);
   } else {
@@ -293,7 +461,13 @@ async function checkout() {
 
   clearCart();
   renderCashierProducts();
-  Swal.fire({ icon: "success", title: "Pembayaran Sukses", text: `${invoiceNo} (${paymentMethod})`, timer: 1800, showConfirmButton: false });
+  Swal.fire({
+    icon: "success",
+    title: "Pembayaran Sukses",
+    text: `${invoiceNo} (${paymentMethod})`,
+    timer: 1800,
+    showConfirmButton: false
+  });
 }
 
 function printReceiptFallback(tx, items) {
@@ -307,7 +481,14 @@ function printReceiptFallback(tx, items) {
     <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
     <div>No: ${tx.invoiceNo}<br>Tgl: ${new Date(tx.date).toLocaleString("id-ID")}<br>Bayar: ${tx.paymentMethod}</div>
     <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
-    ${items.map(i => `<div>${i.name}<br>${i.qty} x ${(i.price || i.sellPrice).toLocaleString("id-ID")} = ${(i.qty * (i.price || i.sellPrice)).toLocaleString("id-ID")}</div>`).join("")}
+    ${items
+      .map(
+        (i) =>
+          `<div>${i.name}<br>${i.qty} x ${(i.price || i.sellPrice).toLocaleString("id-ID")} = ${(
+            i.qty * (i.price || i.sellPrice)
+          ).toLocaleString("id-ID")}</div>`
+      )
+      .join("")}
     <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
     <div>Subtotal: ${formatRp(tx.subtotal)}</div>
     ${tx.discount ? `<div>Diskon: -${formatRp(tx.discount)}</div>` : ""}
@@ -320,9 +501,58 @@ function printReceiptFallback(tx, items) {
   window.print();
 }
 
-// --- PRODUK ---
+// --- PRODUK & IMPORT EXCEL/CSV ---
+function downloadProductTemplate() {
+  const csv =
+    "name,sku,category,buyPrice,sellPrice,stock\n" +
+    "Air Mineral 600ml,MIN01,Minuman,2500,5000,100\n" +
+    "Roti Tawar,SNK03,Snack,10000,15000,20\n";
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "template-produk-pos.csv";
+  a.click();
+}
+
+async function importProductsExcel(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet);
+
+    const newProducts = rows
+      .filter((r) => r.name || r.Nama || r["Nama Produk"])
+      .map((r) => ({
+        name: String(r.name || r.Nama || r["Nama Produk"]).trim(),
+        sku: String(r.sku || r.SKU || r.Barcode || "").trim(),
+        category: String(r.category || r.Kategori || "Umum").trim(),
+        buyPrice: Number(r.buyPrice || r.Modal || r["Harga Modal"] || 0),
+        sellPrice: Number(r.sellPrice || r.Jual || r["Harga Jual"] || 0),
+        stock: Number(r.stock || r.Stok || 0)
+      }));
+
+    if (newProducts.length === 0) {
+      return Swal.fire("Kosong", "Tidak ada data produk valid yang ditemukan di file.", "warning");
+    }
+
+    await db.products.bulkAdd(newProducts);
+    renderProductTable();
+    renderCashierProducts();
+    Swal.fire("Berhasil", `${newProducts.length} produk berhasil diimport!`, "success");
+  } catch (err) {
+    Swal.fire("Gagal Import", "Pastikan format file Excel/CSV sesuai template.", "error");
+  }
+  event.target.value = "";
+}
+
 async function openProductModal(id = null) {
-  const p = id ? await db.products.get(id) : { name: "", sku: "", category: "Umum", buyPrice: "", sellPrice: "", stock: "" };
+  const p = id
+    ? await db.products.get(id)
+    : { name: "", sku: "", category: "Umum", buyPrice: "", sellPrice: "", stock: "" };
   const { value: formValues } = await Swal.fire({
     title: id ? "Edit Produk" : "Tambah Produk",
     html: `
@@ -355,23 +585,33 @@ async function openProductModal(id = null) {
 
 async function renderProductTable() {
   const products = await db.products.toArray();
-  document.getElementById("product-table-body").innerHTML = products.map(p => `
+  document.getElementById("product-table-body").innerHTML = products
+    .map(
+      (p) => `
     <tr class="hover:bg-slate-50">
       <td class="p-3.5 font-semibold">${p.name} <div class="text-xs text-slate-400 font-normal">${p.sku || "-"}</div></td>
       <td class="p-3.5"><span class="text-xs bg-slate-100 px-2 py-1 rounded-full">${p.category}</span></td>
       <td class="p-3.5">${formatRp(p.buyPrice)}</td>
       <td class="p-3.5 font-semibold text-blue-600">${formatRp(p.sellPrice)}</td>
-      <td class="p-3.5 font-bold ${p.stock <= 5 ? 'text-red-500' : ''}">${p.stock}</td>
+      <td class="p-3.5 font-bold ${p.stock <= 5 ? "text-red-500" : ""}">${p.stock}</td>
       <td class="p-3.5 text-right space-x-2">
         <button onclick="openProductModal(${p.id})" class="text-blue-600 hover:underline text-xs font-semibold">Edit</button>
         <button onclick="deleteProduct(${p.id})" class="text-red-500 hover:underline text-xs font-semibold">Hapus</button>
       </td>
     </tr>
-  `).join("");
+  `
+    )
+    .join("");
 }
 
 async function deleteProduct(id) {
-  const res = await Swal.fire({ title: "Hapus produk?", icon: "warning", showCancelButton: true, confirmButtonColor: "#ef4444", confirmButtonText: "Hapus" });
+  const res = await Swal.fire({
+    title: "Hapus produk?",
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonColor: "#ef4444",
+    confirmButtonText: "Hapus"
+  });
   if (res.isConfirmed) {
     await db.products.delete(id);
     renderProductTable();
@@ -381,7 +621,9 @@ async function deleteProduct(id) {
 // --- RIWAYAT & EXPORT CSV ---
 async function renderHistory() {
   const txs = (await db.transactions.toArray()).reverse();
-  document.getElementById("history-table-body").innerHTML = txs.map(t => `
+  document.getElementById("history-table-body").innerHTML = txs
+    .map(
+      (t) => `
     <tr class="hover:bg-slate-50">
       <td class="p-3.5 font-bold">${t.invoiceNo}</td>
       <td class="p-3.5 text-xs text-slate-500">${new Date(t.date).toLocaleString("id-ID")}</td>
@@ -391,13 +633,15 @@ async function renderHistory() {
         <button onclick="reprint(${t.id})" class="text-blue-600 hover:underline text-xs font-semibold">Cetak Ulang</button>
       </td>
     </tr>
-  `).join("");
+  `
+    )
+    .join("");
 }
 
 async function reprint(txId) {
   const tx = await db.transactions.get(txId);
   const items = await db.transactionItems.where("transactionId").equals(txId).toArray();
-  const formatted = items.map(i => ({ name: i.productName, qty: i.qty, price: i.price }));
+  const formatted = items.map((i) => ({ name: i.productName, qty: i.qty, price: i.price }));
   if (btCharacteristic) await printViaBluetooth(tx, formatted);
   else printReceiptFallback(tx, formatted);
 }
@@ -405,7 +649,9 @@ async function reprint(txId) {
 async function exportTransactionsCSV() {
   const txs = await db.transactions.toArray();
   let csv = "No Struk,Tanggal,Metode,Subtotal,Diskon,Pajak,Total\n";
-  txs.forEach(t => { csv += `${t.invoiceNo},${t.date},${t.paymentMethod},${t.subtotal},${t.discount},${t.tax},${t.total}\n`; });
+  txs.forEach((t) => {
+    csv += `${t.invoiceNo},${t.date},${t.paymentMethod},${t.subtotal},${t.discount},${t.tax},${t.total}\n`;
+  });
   const blob = new Blob([csv], { type: "text/csv" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -418,25 +664,29 @@ async function renderReports() {
   const txs = await db.transactions.toArray();
   const items = await db.transactionItems.toArray();
   const omzet = txs.reduce((s, t) => s + t.total, 0);
-  const modal = items.reduce((s, i) => s + (i.buyPrice * i.qty), 0);
+  const modal = items.reduce((s, i) => s + i.buyPrice * i.qty, 0);
 
   document.getElementById("stat-tx").textContent = txs.length;
   document.getElementById("stat-omzet").textContent = formatRp(omzet);
   document.getElementById("stat-profit").textContent = formatRp(omzet - modal);
 
-  const labels = [], values = [];
+  const labels = [],
+    values = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     const key = d.toISOString().slice(0, 10);
     labels.push(d.toLocaleDateString("id-ID", { weekday: "short", day: "numeric" }));
-    values.push(txs.filter(t => t.date.startsWith(key)).reduce((s, t) => s + t.total, 0));
+    values.push(txs.filter((t) => t.date.startsWith(key)).reduce((s, t) => s + t.total, 0));
   }
 
   if (chartInstance) chartInstance.destroy();
   chartInstance = new Chart(document.getElementById("salesChart"), {
     type: "bar",
-    data: { labels, datasets: [{ label: "Omzet (Rp)", data: values, backgroundColor: "#2563eb", borderRadius: 8 }] },
+    data: {
+      labels,
+      datasets: [{ label: "Omzet (Rp)", data: values, backgroundColor: "#2563eb", borderRadius: 8 }]
+    },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
   });
 }
@@ -448,6 +698,15 @@ function fillSettingsForm() {
   document.getElementById("set-address").value = storeSettings.storeAddress;
   document.getElementById("set-footer").value = storeSettings.receiptFooter;
   document.getElementById("set-tax").value = storeSettings.taxPercent;
+  document.getElementById("set-qris-payload").value = storeSettings.qrisPayload || "";
+
+  const prev = document.getElementById("set-qris-preview");
+  if (storeSettings.qrisImage) {
+    prev.src = storeSettings.qrisImage;
+    prev.classList.remove("hidden");
+  } else {
+    prev.classList.add("hidden");
+  }
 }
 
 async function saveSettings(e) {
@@ -483,16 +742,23 @@ async function importBackup(e) {
   const file = e.target.files[0];
   if (!file) return;
   const data = JSON.parse(await file.text());
-  await db.transaction("rw", db.products, db.transactions, db.transactionItems, db.settings, async () => {
-    await db.products.clear();
-    await db.transactions.clear();
-    await db.transactionItems.clear();
-    await db.settings.clear();
-    if (data.products) await db.products.bulkAdd(data.products);
-    if (data.transactions) await db.transactions.bulkAdd(data.transactions);
-    if (data.transactionItems) await db.transactionItems.bulkAdd(data.transactionItems);
-    if (data.settings) await db.settings.bulkAdd(data.settings);
-  });
+  await db.transaction(
+    "rw",
+    db.products,
+    db.transactions,
+    db.transactionItems,
+    db.settings,
+    async () => {
+      await db.products.clear();
+      await db.transactions.clear();
+      await db.transactionItems.clear();
+      await db.settings.clear();
+      if (data.products) await db.products.bulkAdd(data.products);
+      if (data.transactions) await db.transactions.bulkAdd(data.transactions);
+      if (data.transactionItems) await db.transactionItems.bulkAdd(data.transactionItems);
+      if (data.settings) await db.settings.bulkAdd(data.settings);
+    }
+  );
   await loadSettings();
   Swal.fire("Berhasil", "Database berhasil dipulihkan!", "success");
 }

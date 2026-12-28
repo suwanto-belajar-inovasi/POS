@@ -4,6 +4,11 @@ let paymentMethod = "Tunai";
 let storeSettings = { storeName: "TOKO SAYA", storeAddress: "", storePhone: "", receiptFooter: "", taxPercent: 0 };
 let chartInstance = null;
 
+// Variabel Scanner & Bluetooth Printer
+let html5QrCode = null;
+let btDevice = null;
+let btCharacteristic = null;
+
 const formatRp = (n) => "Rp " + Math.round(Number(n || 0)).toLocaleString("id-ID");
 
 async function initApp() {
@@ -16,6 +21,7 @@ async function loadSettings() {
   const rows = await db.settings.toArray();
   rows.forEach(r => storeSettings[r.key] = r.value);
   document.getElementById("sidebar-store-name").textContent = storeSettings.storeName;
+  document.getElementById("mobile-store-name").textContent = storeSettings.storeName;
   document.getElementById("tax-label").textContent = storeSettings.taxPercent || 0;
 }
 
@@ -40,13 +46,115 @@ function showTab(tab) {
   lucide.createIcons();
 }
 
+// --- NOTIFIKASI SUARA (TEXT-TO-SPEECH INDONESIA) ---
+function speakNotification(text) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "id-ID";
+  utterance.rate = 0.95;
+  window.speechSynthesis.speak(utterance);
+}
+
+// --- SCAN BARCODE KAMERA (html5-qrcode) ---
+function openScannerModal() {
+  document.getElementById("scanner-modal").classList.remove("hidden");
+  html5QrCode = new Html5Qrcode("qr-reader");
+  html5QrCode.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 250, height: 150 } },
+    async (decodedText) => {
+      await closeScannerModal();
+      const products = await db.products.toArray();
+      const match = products.find(p => (p.sku || "").toLowerCase() === decodedText.toLowerCase());
+      if (match) {
+        await addToCart(match.id);
+        speakNotification(match.name + " ditambahkan");
+      } else {
+        Swal.fire("Tidak Ditemukan", `Produk dengan barcode "${decodedText}" belum terdaftar.`, "warning");
+      }
+    },
+    () => {} // abaikan error frame
+  ).catch(err => {
+    closeScannerModal();
+    Swal.fire("Kamera Gagal", "Pastikan izin kamera diberikan dan akses menggunakan HTTPS.", "error");
+  });
+}
+
+async function closeScannerModal() {
+  if (html5QrCode) {
+    try { await html5QrCode.stop(); } catch (e) {}
+    html5QrCode = null;
+  }
+  document.getElementById("scanner-modal").classList.add("hidden");
+}
+
+// --- BLUETOOTH THERMAL PRINTER 58MM (WEB BLUETOOTH API) ---
+async function connectBluetoothPrinter() {
+  if (!navigator.bluetooth) {
+    return Swal.fire("Tidak Didukung", "Browser ini tidak mendukung Web Bluetooth. Gunakan Google Chrome di Android/PC.", "warning");
+  }
+  try {
+    btDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ services: ["000018f0-0000-1000-8000-00805f9b34fb"] }],
+      optionalServices: ["000018f0-0000-1000-8000-00805f9b34fb"]
+    });
+    const server = await btDevice.gatt.connect();
+    const service = await server.getPrimaryService("000018f0-0000-1000-8000-00805f9b34fb");
+    btCharacteristic = await service.getCharacteristic("00002af1-0000-1000-8000-00805f9b34fb");
+
+    const name = btDevice.name || "Printer BT";
+    document.getElementById("bt-status-desktop").textContent = name;
+    document.getElementById("bt-status-mobile").textContent = "Terhubung";
+    Swal.fire("Printer Terhubung", `Berhasil terhubung ke ${name}`, "success");
+  } catch (err) {
+    Swal.fire("Batal / Gagal", "Tidak dapat terhubung ke printer Bluetooth.", "info");
+  }
+}
+
+async function printViaBluetooth(tx, items) {
+  const line = "--------------------------------\n";
+  let text = "\x1B\x40"; // Reset ESC/POS
+  text += "\x1B\x61\x01"; // Align Center
+  text += `${storeSettings.storeName}\n`;
+  if (storeSettings.storeAddress) text += `${storeSettings.storeAddress}\n`;
+  if (storeSettings.storePhone) text += `${storeSettings.storePhone}\n`;
+  text += "\x1B\x61\x00"; // Align Left
+  text += line;
+  text += `No: ${tx.invoiceNo}\n`;
+  text += `Tgl: ${new Date(tx.date).toLocaleString("id-ID")}\n`;
+  text += `Metode: ${tx.paymentMethod}\n`;
+  text += line;
+  items.forEach(i => {
+    const price = i.price || i.sellPrice;
+    text += `${i.name}\n`;
+    text += `${i.qty} x ${price.toLocaleString("id-ID")} = ${(i.qty * price).toLocaleString("id-ID")}\n`;
+  });
+  text += line;
+  text += `Subtotal : ${formatRp(tx.subtotal)}\n`;
+  if (tx.discount) text += `Diskon   : -${formatRp(tx.discount)}\n`;
+  if (tx.tax) text += `Pajak    : ${formatRp(tx.tax)}\n`;
+  text += `TOTAL    : ${formatRp(tx.total)}\n`;
+  text += `Bayar    : ${formatRp(tx.cash)}\n`;
+  text += `Kembali  : ${formatRp(tx.change)}\n`;
+  text += line;
+  text += "\x1B\x61\x01"; // Center
+  text += `${storeSettings.receiptFooter || "Terima Kasih!"}\n\n\n`;
+
+  const encoder = new TextEncoder();
+  const data = encoder.encode(text);
+  // Kirim per chunk 100 byte agar buffer printer tidak penuh
+  for (let i = 0; i < data.length; i += 100) {
+    await btCharacteristic.writeValue(data.slice(i, i + 100));
+  }
+}
+
 // --- KASIR ---
 async function renderCashierProducts() {
   const q = document.getElementById("search-product").value.toLowerCase();
   const cat = document.getElementById("filter-category").value;
   const products = await db.products.toArray();
 
-  // Isi opsi kategori secara dinamis
   const catSelect = document.getElementById("filter-category");
   const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
   if (catSelect.options.length - 1 !== categories.length) {
@@ -173,13 +281,22 @@ async function checkout() {
     if (prod) await db.products.update(item.id, { stock: Math.max(0, prod.stock - item.qty) });
   }
 
-  printReceipt(tx, cart);
+  // Notifikasi Suara Pembayaran Berhasil
+  speakNotification(`Pembayaran ${paymentMethod} sebesar ${total.toLocaleString("id-ID")} rupiah berhasil diterima`);
+
+  // Cetak via Bluetooth jika terhubung, jika tidak fallback ke window.print()
+  if (btCharacteristic) {
+    await printViaBluetooth(tx, cart);
+  } else {
+    printReceiptFallback(tx, cart);
+  }
+
   clearCart();
   renderCashierProducts();
-  Swal.fire({ icon: "success", title: "Transaksi Berhasil", text: `No: ${invoiceNo}`, timer: 1500, showConfirmButton: false });
+  Swal.fire({ icon: "success", title: "Pembayaran Sukses", text: `${invoiceNo} (${paymentMethod})`, timer: 1800, showConfirmButton: false });
 }
 
-function printReceipt(tx, items) {
+function printReceiptFallback(tx, items) {
   const area = document.getElementById("receipt-area");
   area.innerHTML = `
     <div style="text-align:center;">
@@ -280,15 +397,15 @@ async function renderHistory() {
 async function reprint(txId) {
   const tx = await db.transactions.get(txId);
   const items = await db.transactionItems.where("transactionId").equals(txId).toArray();
-  printReceipt(tx, items.map(i => ({ name: i.productName, qty: i.qty, price: i.price })));
+  const formatted = items.map(i => ({ name: i.productName, qty: i.qty, price: i.price }));
+  if (btCharacteristic) await printViaBluetooth(tx, formatted);
+  else printReceiptFallback(tx, formatted);
 }
 
 async function exportTransactionsCSV() {
   const txs = await db.transactions.toArray();
   let csv = "No Struk,Tanggal,Metode,Subtotal,Diskon,Pajak,Total\n";
-  txs.forEach(t => {
-    csv += `${t.invoiceNo},${t.date},${t.paymentMethod},${t.subtotal},${t.discount},${t.tax},${t.total}\n`;
-  });
+  txs.forEach(t => { csv += `${t.invoiceNo},${t.date},${t.paymentMethod},${t.subtotal},${t.discount},${t.tax},${t.total}\n`; });
   const blob = new Blob([csv], { type: "text/csv" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -307,7 +424,6 @@ async function renderReports() {
   document.getElementById("stat-omzet").textContent = formatRp(omzet);
   document.getElementById("stat-profit").textContent = formatRp(omzet - modal);
 
-  // Data 7 hari terakhir
   const labels = [], values = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
@@ -320,10 +436,7 @@ async function renderReports() {
   if (chartInstance) chartInstance.destroy();
   chartInstance = new Chart(document.getElementById("salesChart"), {
     type: "bar",
-    data: {
-      labels,
-      datasets: [{ label: "Omzet (Rp)", data: values, backgroundColor: "#2563eb", borderRadius: 8 }]
-    },
+    data: { labels, datasets: [{ label: "Omzet (Rp)", data: values, backgroundColor: "#2563eb", borderRadius: 8 }] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
   });
 }

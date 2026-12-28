@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POS Kasir Offline</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#2563eb" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+  <style>
+    /* CSS Khusus Cetak Struk Thermal 58mm */
+    @media print {
+      body * { visibility: hidden; }
+      #receipt-area, #receipt-area * { visibility: visible; }
+      #receipt-area {
+        position: absolute; left: 0; top: 0; width: 58mm;
+        font-family: monospace; font-size: 12px; padding: 4px;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 pb-20 md:pb-0">
+
+  <!-- Header & Navigasi -->
+  <header class="bg-blue-600 text-white p-4 shadow flex justify-between items-center sticky top-0 z-10">
+    <h1 class="font-bold text-lg">POS Kasir Offline</h1>
+    <div class="space-x-2 text-sm">
+      <button onclick="showTab('kasir')" class="px-3 py-1 bg-blue-700 rounded hover:bg-blue-800">Kasir</button>
+      <button onclick="showTab('produk')" class="px-3 py-1 bg-blue-700 rounded hover:bg-blue-800">Produk</button>
+      <button onclick="showTab('laporan')" class="px-3 py-1 bg-blue-700 rounded hover:bg-blue-800">Laporan & Backup</button>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-4">
+
+    <!-- TAB 1: KASIR -->
+    <section id="tab-kasir" class="grid md:grid-cols-3 gap-4">
+      <div class="md:col-span-2">
+        <input type="text" id="search-product" oninput="renderCashierProducts()" placeholder="Cari nama produk atau SKU..." class="w-full p-2.5 border rounded-lg mb-3 bg-white" />
+        <div id="product-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow h-fit sticky top-20">
+        <h2 class="font-bold text-lg mb-3 border-b pb-2">Keranjang</h2>
+        <div id="cart-items" class="space-y-2 max-h-60 overflow-y-auto mb-3 text-sm"></div>
+        <div class="border-t pt-3 space-y-2">
+          <div class="flex justify-between font-bold text-lg">
+            <span>Total</span>
+            <span id="cart-total">Rp 0</span>
+          </div>
+          <input type="number" id="cash-input" oninput="calculateChange()" placeholder="Uang Tunai (Rp)" class="w-full p-2 border rounded" />
+          <div class="flex justify-between text-sm text-slate-600">
+            <span>Kembalian</span>
+            <span id="change-output" class="font-semibold">Rp 0</span>
+          </div>
+          <button onclick="checkout()" class="w-full bg-emerald-600 text-white py-2.5 rounded-lg font-bold hover:bg-emerald-700">
+            Bayar & Cetak Struk
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PRODUK -->
+    <section id="tab-produk" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl shadow">
+        <h2 class="font-bold mb-3">Tambah Produk Baru</h2>
+        <form onsubmit="saveProduct(event)" class="grid sm:grid-cols-3 gap-3">
+          <input type="text" id="p-name" placeholder="Nama Produk" required class="border p-2 rounded" />
+          <input type="text" id="p-sku" placeholder="SKU / Barcode (Opsional)" class="border p-2 rounded" />
+          <input type="number" id="p-buy" placeholder="Harga Modal" required class="border p-2 rounded" />
+          <input type="number" id="p-sell" placeholder="Harga Jual" required class="border p-2 rounded" />
+          <input type="number" id="p-stock" placeholder="Stok Awal" required class="border p-2 rounded" />
+          <button type="submit" class="bg-blue-600 text-white p-2 rounded font-semibold hover:bg-blue-700">Simpan Produk</button>
+        </form>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100">
+            <tr>
+              <th class="p-2">Produk</th>
+              <th class="p-2">Modal</th>
+              <th class="p-2">Jual</th>
+              <th class="p-2">Stok</th>
+              <th class="p-2">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="product-table-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: LAPORAN & BACKUP -->
+    <section id="tab-laporan" class="hidden space-y-4">
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div class="bg-white p-4 rounded-xl shadow">
+          <p class="text-sm text-slate-500">Total Transaksi</p>
+          <p id="stat-tx" class="text-2xl font-bold">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow">
+          <p class="text-sm text-slate-500">Total Omzet</p>
+          <p id="stat-omzet" class="text-2xl font-bold text-emerald-600">Rp 0</p>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow space-y-3">
+        <h2 class="font-bold">Backup & Restore Data (Offline / Google Drive)</h2>
+        <p class="text-sm text-slate-600">Download file backup <b>.json</b> ini dan simpan ke Google Drive / WhatsApp agar data aman saat ganti HP.</p>
+        <div class="flex flex-wrap gap-3">
+          <button onclick="exportBackup()" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold">Download Backup (.json)</button>
+          <label class="bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer">
+            Restore Data (.json)
+            <input type="file" accept=".json" onchange="importBackup(event)" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Area Struk (Hanya muncul saat print) -->
+  <div id="receipt-area" class="hidden"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js");
+    }
+  </script>
+</body>
+</html>

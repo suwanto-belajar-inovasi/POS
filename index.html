@@ -6,20 +6,19 @@
   <title>POS Kasir Pro - Offline</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#0f172a" />
-  
+
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
     body { font-family: 'Plus Jakarta Sans', sans-serif; }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     
-    /* Cetak Struk Thermal 58mm */
+    /* Cetak Struk Fallback (window.print) 58mm */
     @media print {
       body * { visibility: hidden; }
       #receipt-area, #receipt-area * { visibility: visible; }
@@ -37,13 +36,20 @@
   <aside class="hidden md:flex flex-col w-60 bg-slate-900 text-white shrink-0">
     <div class="p-5 border-b border-slate-800 flex items-center gap-3">
       <div class="bg-blue-600 p-2 rounded-xl"><i data-lucide="store" class="w-5 h-5"></i></div>
-      <div>
-        <h1 class="font-bold text-sm leading-tight" id="sidebar-store-name">POS Kasir Pro</h1>
+      <div class="min-w-0">
+        <h1 class="font-bold text-sm truncate" id="sidebar-store-name">POS Kasir Pro</h1>
         <span class="text-xs text-emerald-400 flex items-center gap-1">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span> Offline Ready
         </span>
       </div>
     </div>
+
+    <div class="px-3 pt-3">
+      <button onclick="connectBluetoothPrinter()" id="btn-bt-desktop" class="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+        <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i> <span id="bt-status-desktop">Konek Printer BT</span>
+      </button>
+    </div>
+
     <nav class="flex-1 p-3 space-y-1 text-sm font-medium">
       <button onclick="showTab('kasir')" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl transition" data-tab="kasir">
         <i data-lucide="shopping-cart" class="w-4 h-4"></i> Kasir
@@ -64,195 +70,226 @@
   </aside>
 
   <!-- Main Content -->
-  <main class="flex-1 overflow-y-auto pb-20 md:pb-4">
+  <main class="flex-1 flex flex-col overflow-hidden pb-16 md:pb-0">
+    
+    <!-- Topbar Mobile (Printer & Suara Status) -->
+    <div class="md:hidden bg-slate-900 text-white px-4 py-2.5 flex justify-between items-center shrink-0">
+      <span class="font-bold text-sm truncate" id="mobile-store-name">POS Kasir Pro</span>
+      <button onclick="connectBluetoothPrinter()" class="flex items-center gap-1.5 text-[11px] font-semibold bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700">
+        <i data-lucide="bluetooth" class="w-3.5 h-3.5"></i> <span id="bt-status-mobile">Printer BT</span>
+      </button>
+    </div>
 
-    <!-- TAB 1: KASIR -->
-    <section id="tab-kasir" class="tab-content h-full flex flex-col lg:flex-row">
-      <!-- Katalog Produk -->
-      <div class="flex-1 p-4 flex flex-col overflow-hidden">
-        <div class="flex flex-col sm:flex-row gap-2 mb-3">
-          <div class="relative flex-1">
-            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-3 text-slate-400"></i>
-            <input type="text" id="search-product" oninput="renderCashierProducts()" placeholder="Cari produk atau scan SKU..." class="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+    <div class="flex-1 overflow-y-auto">
+      <!-- TAB 1: KASIR -->
+      <section id="tab-kasir" class="tab-content h-full flex flex-col lg:flex-row">
+        <!-- Katalog Produk -->
+        <div class="flex-1 p-4 flex flex-col overflow-hidden">
+          <div class="flex flex-col sm:flex-row gap-2 mb-3">
+            <div class="relative flex-1 flex gap-2">
+              <div class="relative flex-1">
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-3 text-slate-400"></i>
+                <input type="text" id="search-product" oninput="renderCashierProducts()" placeholder="Cari produk atau ketik SKU..." class="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <button onclick="openScannerModal()" title="Scan Barcode Kamera" class="bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2.5 rounded-xl shadow-sm flex items-center gap-2 text-sm font-semibold transition">
+                <i data-lucide="scan-barcode" class="w-4 h-4"></i> <span class="hidden sm:inline">Scan</span>
+              </button>
+            </div>
+            <select id="filter-category" onchange="renderCashierProducts()" class="bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">Semua Kategori</option>
+            </select>
           </div>
-          <select id="filter-category" onchange="renderCashierProducts()" class="bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
-            <option value="">Semua Kategori</option>
-          </select>
+          <div id="product-grid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 overflow-y-auto pb-4"></div>
         </div>
-        <div id="product-grid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 overflow-y-auto pb-4"></div>
-      </div>
 
-      <!-- Panel Keranjang -->
-      <div class="w-full lg:w-96 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 shadow-lg">
-        <div class="p-4 border-b border-slate-100 flex justify-between items-center">
-          <h2 class="font-bold text-base flex items-center gap-2">
-            <i data-lucide="shopping-bag" class="w-4 h-4 text-blue-600"></i> Keranjang
-          </h2>
-          <button onclick="clearCart()" class="text-xs text-red-500 hover:text-red-700 font-medium">Kosongkan</button>
+        <!-- Panel Keranjang -->
+        <div class="w-full lg:w-96 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 shadow-lg">
+          <div class="p-4 border-b border-slate-100 flex justify-between items-center">
+            <h2 class="font-bold text-base flex items-center gap-2">
+              <i data-lucide="shopping-bag" class="w-4 h-4 text-blue-600"></i> Keranjang
+            </h2>
+            <button onclick="clearCart()" class="text-xs text-red-500 hover:text-red-700 font-medium">Kosongkan</button>
+          </div>
+
+          <div id="cart-items" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm max-h-56 lg:max-h-none"></div>
+
+          <div class="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
+            <div class="space-y-1.5 text-xs">
+              <div class="flex justify-between text-slate-600">
+                <span>Subtotal</span><span id="cart-subtotal" class="font-semibold">Rp 0</span>
+              </div>
+              <div class="flex justify-between items-center text-slate-600">
+                <span>Diskon (Rp)</span>
+                <input type="number" id="discount-input" value="0" min="0" oninput="renderCart()" class="w-24 text-right px-2 py-1 border rounded-lg bg-white" />
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>Pajak (<span id="tax-label">0</span>%)</span><span id="cart-tax">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-base font-bold text-slate-900 pt-2 border-t">
+                <span>Total</span><span id="cart-total" class="text-blue-600">Rp 0</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5 text-xs font-semibold">
+              <button onclick="setPaymentMethod('Tunai')" class="pay-btn py-2 rounded-lg border bg-blue-600 text-white border-blue-600" data-method="Tunai">Tunai</button>
+              <button onclick="setPaymentMethod('QRIS')" class="pay-btn py-2 rounded-lg border bg-white text-slate-600 border-slate-200" data-method="QRIS">QRIS</button>
+              <button onclick="setPaymentMethod('Transfer')" class="pay-btn py-2 rounded-lg border bg-white text-slate-600 border-slate-200" data-method="Transfer">Transfer</button>
+            </div>
+
+            <div id="cash-section" class="space-y-1.5">
+              <div class="flex gap-2">
+                <input type="number" id="cash-input" oninput="calculateChange()" placeholder="Uang diterima..." class="flex-1 px-3 py-2 border rounded-xl text-sm bg-white font-semibold" />
+                <button onclick="setExactCash()" class="px-3 py-2 bg-slate-200 hover:bg-slate-300 rounded-xl text-xs font-bold">Uang Pas</button>
+              </div>
+              <div class="flex justify-between text-xs text-slate-600">
+                <span>Kembalian</span><span id="change-output" class="font-bold text-emerald-600">Rp 0</span>
+              </div>
+            </div>
+
+            <button onclick="checkout()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+              <i data-lucide="printer" class="w-4 h-4"></i> Bayar & Cetak Struk
+            </button>
+          </div>
         </div>
+      </section>
 
-        <div id="cart-items" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm max-h-64 lg:max-h-none"></div>
-
-        <div class="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
-          <div class="space-y-1.5 text-xs">
-            <div class="flex justify-between text-slate-600">
-              <span>Subtotal</span><span id="cart-subtotal" class="font-semibold">Rp 0</span>
-            </div>
-            <div class="flex justify-between items-center text-slate-600">
-              <span>Diskon (Rp)</span>
-              <input type="number" id="discount-input" value="0" min="0" oninput="renderCart()" class="w-24 text-right px-2 py-1 border rounded-lg bg-white" />
-            </div>
-            <div class="flex justify-between text-slate-600">
-              <span>Pajak (<span id="tax-label">0</span>%)</span><span id="cart-tax">Rp 0</span>
-            </div>
-            <div class="flex justify-between text-base font-bold text-slate-900 pt-2 border-t">
-              <span>Total</span><span id="cart-total" class="text-blue-600">Rp 0</span>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-3 gap-1.5 text-xs font-semibold">
-            <button onclick="setPaymentMethod('Tunai')" class="pay-btn py-2 rounded-lg border bg-blue-600 text-white border-blue-600" data-method="Tunai">Tunai</button>
-            <button onclick="setPaymentMethod('QRIS')" class="pay-btn py-2 rounded-lg border bg-white text-slate-600 border-slate-200" data-method="QRIS">QRIS</button>
-            <button onclick="setPaymentMethod('Transfer')" class="pay-btn py-2 rounded-lg border bg-white text-slate-600 border-slate-200" data-method="Transfer">Transfer</button>
-          </div>
-
-          <div id="cash-section" class="space-y-1.5">
-            <div class="flex gap-2">
-              <input type="number" id="cash-input" oninput="calculateChange()" placeholder="Uang diterima..." class="flex-1 px-3 py-2 border rounded-xl text-sm bg-white font-semibold" />
-              <button onclick="setExactCash()" class="px-3 py-2 bg-slate-200 hover:bg-slate-300 rounded-xl text-xs font-bold">Uang Pas</button>
-            </div>
-            <div class="flex justify-between text-xs text-slate-600">
-              <span>Kembalian</span><span id="change-output" class="font-bold text-emerald-600">Rp 0</span>
-            </div>
-          </div>
-
-          <button onclick="checkout()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
-            <i data-lucide="printer" class="w-4 h-4"></i> Bayar & Cetak Struk
+      <!-- TAB 2: PRODUK & STOK -->
+      <section id="tab-produk" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
+        <div class="flex justify-between items-center">
+          <h2 class="text-xl font-bold">Manajemen Produk</h2>
+          <button onclick="openProductModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
+            <i data-lucide="plus" class="w-4 h-4"></i> Tambah Produk
           </button>
         </div>
-      </div>
-    </section>
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-500 border-b">
+              <tr>
+                <th class="p-3.5 font-semibold">Produk</th>
+                <th class="p-3.5 font-semibold">Kategori</th>
+                <th class="p-3.5 font-semibold">Modal</th>
+                <th class="p-3.5 font-semibold">Harga Jual</th>
+                <th class="p-3.5 font-semibold">Stok</th>
+                <th class="p-3.5 font-semibold text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="product-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
 
-    <!-- TAB 2: PRODUK & STOK -->
-    <section id="tab-produk" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
-      <div class="flex justify-between items-center">
-        <h2 class="text-xl font-bold">Manajemen Produk</h2>
-        <button onclick="openProductModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
-          <i data-lucide="plus" class="w-4 h-4"></i> Tambah Produk
-        </button>
-      </div>
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
-        <table class="w-full text-sm text-left">
-          <thead class="bg-slate-50 text-slate-500 border-b">
-            <tr>
-              <th class="p-3.5 font-semibold">Produk</th>
-              <th class="p-3.5 font-semibold">Kategori</th>
-              <th class="p-3.5 font-semibold">Modal</th>
-              <th class="p-3.5 font-semibold">Harga Jual</th>
-              <th class="p-3.5 font-semibold">Stok</th>
-              <th class="p-3.5 font-semibold text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody id="product-table-body" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TAB 3: RIWAYAT TRANSAKSI -->
-    <section id="tab-riwayat" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
-      <div class="flex justify-between items-center">
-        <h2 class="text-xl font-bold">Riwayat Transaksi</h2>
-        <button onclick="exportTransactionsCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
-          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export CSV
-        </button>
-      </div>
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
-        <table class="w-full text-sm text-left">
-          <thead class="bg-slate-50 text-slate-500 border-b">
-            <tr>
-              <th class="p-3.5 font-semibold">No. Struk</th>
-              <th class="p-3.5 font-semibold">Waktu</th>
-              <th class="p-3.5 font-semibold">Metode</th>
-              <th class="p-3.5 font-semibold">Total</th>
-              <th class="p-3.5 font-semibold text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody id="history-table-body" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TAB 4: LAPORAN & GRAFIK -->
-    <section id="tab-laporan" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
-      <h2 class="text-xl font-bold">Ringkasan Penjualan</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <p class="text-xs font-medium text-slate-500 uppercase">Total Transaksi</p>
-          <p id="stat-tx" class="text-2xl font-bold mt-1">0</p>
-        </div>
-        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <p class="text-xs font-medium text-slate-500 uppercase">Total Omzet</p>
-          <p id="stat-omzet" class="text-2xl font-bold text-blue-600 mt-1">Rp 0</p>
-        </div>
-        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <p class="text-xs font-medium text-slate-500 uppercase">Estimasi Laba Kotor</p>
-          <p id="stat-profit" class="text-2xl font-bold text-emerald-600 mt-1">Rp 0</p>
-        </div>
-      </div>
-      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-        <h3 class="font-bold text-sm mb-4">Grafik Omzet 7 Hari Terakhir</h3>
-        <div class="h-64"><canvas id="salesChart"></canvas></div>
-      </div>
-    </section>
-
-    <!-- TAB 5: PENGATURAN & BACKUP -->
-    <section id="tab-pengaturan" class="tab-content hidden p-4 max-w-3xl mx-auto space-y-4">
-      <h2 class="text-xl font-bold">Pengaturan Toko & Data</h2>
-      <form onsubmit="saveSettings(event)" class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
-        <h3 class="font-bold text-sm border-b pb-2">Identitas Struk</h3>
-        <div class="grid sm:grid-cols-2 gap-3 text-sm">
-          <div>
-            <label class="block text-xs font-medium text-slate-500 mb-1">Nama Toko</label>
-            <input type="text" id="set-name" class="w-full p-2.5 border rounded-xl" required />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-500 mb-1">No. HP / WhatsApp</label>
-            <input type="text" id="set-phone" class="w-full p-2.5 border rounded-xl" />
-          </div>
-        </div>
-        <div class="text-sm">
-          <label class="block text-xs font-medium text-slate-500 mb-1">Alamat Toko</label>
-          <input type="text" id="set-address" class="w-full p-2.5 border rounded-xl" />
-        </div>
-        <div class="grid sm:grid-cols-3 gap-3 text-sm">
-          <div class="sm:col-span-2">
-            <label class="block text-xs font-medium text-slate-500 mb-1">Pesan Footer Struk</label>
-            <input type="text" id="set-footer" class="w-full p-2.5 border rounded-xl" />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-500 mb-1">Pajak / PPN (%)</label>
-            <input type="number" id="set-tax" min="0" max="100" class="w-full p-2.5 border rounded-xl" />
-          </div>
-        </div>
-        <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold">Simpan Pengaturan</button>
-      </form>
-
-      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
-        <h3 class="font-bold text-sm border-b pb-2">Backup & Restore Database</h3>
-        <p class="text-xs text-slate-500">Simpan file <b>.json</b> ke Google Drive atau WhatsApp Anda sebagai cadangan data offline.</p>
-        <div class="flex flex-wrap gap-3">
-          <button onclick="exportBackup()" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
-            <i data-lucide="download" class="w-4 h-4"></i> Download Backup (.json)
+      <!-- TAB 3: RIWAYAT TRANSAKSI -->
+      <section id="tab-riwayat" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
+        <div class="flex justify-between items-center">
+          <h2 class="text-xl font-bold">Riwayat Transaksi</h2>
+          <button onclick="exportTransactionsCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export CSV
           </button>
-          <label class="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-sm font-semibold cursor-pointer flex items-center gap-2">
-            <i data-lucide="upload" class="w-4 h-4"></i> Restore Data (.json)
-            <input type="file" accept=".json" onchange="importBackup(event)" class="hidden" />
-          </label>
         </div>
-      </div>
-    </section>
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-500 border-b">
+              <tr>
+                <th class="p-3.5 font-semibold">No. Struk</th>
+                <th class="p-3.5 font-semibold">Waktu</th>
+                <th class="p-3.5 font-semibold">Metode</th>
+                <th class="p-3.5 font-semibold">Total</th>
+                <th class="p-3.5 font-semibold text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="history-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
 
+      <!-- TAB 4: LAPORAN & GRAFIK -->
+      <section id="tab-laporan" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
+        <h2 class="text-xl font-bold">Ringkasan Penjualan</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+            <p class="text-xs font-medium text-slate-500 uppercase">Total Transaksi</p>
+            <p id="stat-tx" class="text-2xl font-bold mt-1">0</p>
+          </div>
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+            <p class="text-xs font-medium text-slate-500 uppercase">Total Omzet</p>
+            <p id="stat-omzet" class="text-2xl font-bold text-blue-600 mt-1">Rp 0</p>
+          </div>
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+            <p class="text-xs font-medium text-slate-500 uppercase">Estimasi Laba Kotor</p>
+            <p id="stat-profit" class="text-2xl font-bold text-emerald-600 mt-1">Rp 0</p>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+          <h3 class="font-bold text-sm mb-4">Grafik Omzet 7 Hari Terakhir</h3>
+          <div class="h-64"><canvas id="salesChart"></canvas></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: PENGATURAN & BACKUP -->
+      <section id="tab-pengaturan" class="tab-content hidden p-4 max-w-3xl mx-auto space-y-4">
+        <h2 class="text-xl font-bold">Pengaturan Toko & Data</h2>
+        <form onsubmit="saveSettings(event)" class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+          <h3 class="font-bold text-sm border-b pb-2">Identitas Struk</h3>
+          <div class="grid sm:grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">Nama Toko</label>
+              <input type="text" id="set-name" class="w-full p-2.5 border rounded-xl" required />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">No. HP / WhatsApp</label>
+              <input type="text" id="set-phone" class="w-full p-2.5 border rounded-xl" />
+            </div>
+          </div>
+          <div class="text-sm">
+            <label class="block text-xs font-medium text-slate-500 mb-1">Alamat Toko</label>
+            <input type="text" id="set-address" class="w-full p-2.5 border rounded-xl" />
+          </div>
+          <div class="grid sm:grid-cols-3 gap-3 text-sm">
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-medium text-slate-500 mb-1">Pesan Footer Struk</label>
+              <input type="text" id="set-footer" class="w-full p-2.5 border rounded-xl" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">Pajak / PPN (%)</label>
+              <input type="number" id="set-tax" min="0" max="100" class="w-full p-2.5 border rounded-xl" />
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-2">
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold">Simpan Pengaturan</button>
+            <button type="button" onclick="speakNotification('Tes suara notifikasi pembayaran berhasil diaktifkan')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="volume-2" class="w-4 h-4"></i> Tes Suara
+            </button>
+          </div>
+        </form>
+
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+          <h3 class="font-bold text-sm border-b pb-2">Backup & Restore Database</h3>
+          <p class="text-xs text-slate-500">Simpan file <b>.json</b> ke Google Drive atau WhatsApp Anda sebagai cadangan data offline.</p>
+          <div class="flex flex-wrap gap-3">
+            <button onclick="exportBackup()" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="download" class="w-4 h-4"></i> Download Backup (.json)
+            </button>
+            <label class="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-sm font-semibold cursor-pointer flex items-center gap-2">
+              <i data-lucide="upload" class="w-4 h-4"></i> Restore Data (.json)
+              <input type="file" accept=".json" onchange="importBackup(event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
+
+  <!-- Modal Kamera Barcode Scanner -->
+  <div id="scanner-modal" class="hidden fixed inset-0 bg-slate-900/80 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
+      <div class="p-4 border-b flex justify-between items-center">
+        <h3 class="font-bold text-sm flex items-center gap-2"><i data-lucide="camera" class="w-4 h-4 text-blue-600"></i> Scan Barcode Produk</h3>
+        <button onclick="closeScannerModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="qr-reader" class="w-full bg-black"></div>
+      <div class="p-3 text-center text-xs text-slate-500">Arahkan kamera ke barcode atau QR Code SKU produk</div>
+    </div>
+  </div>
 
   <!-- Bottom Navigation (Mobile) -->
   <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around py-2 text-[10px] font-medium z-20">
@@ -263,7 +300,7 @@
     <button onclick="showTab('pengaturan')" class="mob-btn flex flex-col items-center gap-1 text-slate-500" data-tab="pengaturan"><i data-lucide="settings" class="w-5 h-5"></i>Atur</button>
   </nav>
 
-  <!-- Area Struk Print -->
+  <!-- Area Struk Print Fallback -->
   <div id="receipt-area" class="hidden"></div>
 
   <script src="db.js"></script>

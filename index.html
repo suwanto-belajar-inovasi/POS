@@ -13,11 +13,15 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://unpkg.com/html5-qrcode"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
     body { font-family: 'Plus Jakarta Sans', sans-serif; }
-    
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
     /* Cetak Struk Fallback (window.print) 58mm */
     @media print {
       body * { visibility: hidden; }
@@ -71,8 +75,8 @@
 
   <!-- Main Content -->
   <main class="flex-1 flex flex-col overflow-hidden pb-16 md:pb-0">
-    
-    <!-- Topbar Mobile (Printer & Suara Status) -->
+
+    <!-- Topbar Mobile -->
     <div class="md:hidden bg-slate-900 text-white px-4 py-2.5 flex justify-between items-center shrink-0">
       <span class="font-bold text-sm truncate" id="mobile-store-name">POS Kasir Pro</span>
       <button onclick="connectBluetoothPrinter()" class="flex items-center gap-1.5 text-[11px] font-semibold bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700">
@@ -136,6 +140,7 @@
               <button onclick="setPaymentMethod('Transfer')" class="pay-btn py-2 rounded-lg border bg-white text-slate-600 border-slate-200" data-method="Transfer">Transfer</button>
             </div>
 
+            <!-- Panel Tunai -->
             <div id="cash-section" class="space-y-1.5">
               <div class="flex gap-2">
                 <input type="number" id="cash-input" oninput="calculateChange()" placeholder="Uang diterima..." class="flex-1 px-3 py-2 border rounded-xl text-sm bg-white font-semibold" />
@@ -144,6 +149,19 @@
               <div class="flex justify-between text-xs text-slate-600">
                 <span>Kembalian</span><span id="change-output" class="font-bold text-emerald-600">Rp 0</span>
               </div>
+            </div>
+
+            <!-- Panel QRIS -->
+            <div id="qris-section" class="hidden bg-white p-3 rounded-xl border border-blue-200 text-center space-y-2">
+              <div class="text-xs font-bold text-blue-700">Scan QRIS untuk Membayar</div>
+              <div id="qris-preview-box" class="flex justify-center">
+                <img id="qris-static-img" class="hidden max-h-40 rounded-lg border mx-auto" alt="QRIS Toko" />
+                <div id="qris-dynamic-canvas" class="flex justify-center"></div>
+              </div>
+              <div class="text-xs font-semibold text-slate-600">Tagihan: <span id="qris-amount-label" class="text-blue-600 font-bold">Rp 0</span></div>
+              <button type="button" onclick="openQrisModal()" class="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1 rounded-lg font-semibold">
+                Perbesar QR
+              </button>
             </div>
 
             <button onclick="checkout()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
@@ -155,11 +173,20 @@
 
       <!-- TAB 2: PRODUK & STOK -->
       <section id="tab-produk" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
-        <div class="flex justify-between items-center">
+        <div class="flex flex-wrap justify-between items-center gap-2">
           <h2 class="text-xl font-bold">Manajemen Produk</h2>
-          <button onclick="openProductModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
-            <i data-lucide="plus" class="w-4 h-4"></i> Tambah Produk
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="downloadProductTemplate()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5">
+              <i data-lucide="file-down" class="w-4 h-4"></i> Template
+            </button>
+            <label class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+              <i data-lucide="file-up" class="w-4 h-4"></i> Import Excel/CSV
+              <input type="file" accept=".xlsx,.xls,.csv" onchange="importProductsExcel(event)" class="hidden" />
+            </label>
+            <button onclick="openProductModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="plus" class="w-4 h-4"></i> Tambah Produk
+            </button>
+          </div>
         </div>
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
           <table class="w-full text-sm text-left">
@@ -228,6 +255,8 @@
       <!-- TAB 5: PENGATURAN & BACKUP -->
       <section id="tab-pengaturan" class="tab-content hidden p-4 max-w-3xl mx-auto space-y-4">
         <h2 class="text-xl font-bold">Pengaturan Toko & Data</h2>
+
+        <!-- Identitas Struk -->
         <form onsubmit="saveSettings(event)" class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
           <h3 class="font-bold text-sm border-b pb-2">Identitas Struk</h3>
           <div class="grid sm:grid-cols-2 gap-3 text-sm">
@@ -262,6 +291,26 @@
           </div>
         </form>
 
+        <!-- Pengaturan QRIS -->
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+          <h3 class="font-bold text-sm border-b pb-2">Pengaturan QRIS Toko</h3>
+          <p class="text-xs text-slate-500">Pilih salah satu: masukkan <b>String QRIS</b> (untuk QRIS Dinamis otomatis berisi nominal) atau upload <b>Gambar QRIS</b> toko Anda.</p>
+          <div class="space-y-2 text-sm">
+            <label class="block text-xs font-medium text-slate-500">String QRIS Statis (Opsional - untuk QRIS Dinamis)</label>
+            <textarea id="set-qris-payload" rows="2" placeholder="00020101021126..." class="w-full p-2.5 border rounded-xl text-xs font-mono"></textarea>
+            <button type="button" onclick="saveQrisPayload()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-semibold">Simpan String QRIS</button>
+          </div>
+          <div class="pt-2 border-t flex flex-wrap items-center gap-3">
+            <label class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+              Upload Gambar QRIS
+              <input type="file" accept="image/*" onchange="uploadQrisImage(event)" class="hidden" />
+            </label>
+            <button type="button" onclick="removeQrisImage()" class="text-red-500 hover:underline text-xs font-semibold">Hapus Gambar</button>
+            <img id="set-qris-preview" class="hidden h-16 rounded-lg border ml-auto" alt="Preview QRIS" />
+          </div>
+        </div>
+
+        <!-- Backup & Restore -->
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
           <h3 class="font-bold text-sm border-b pb-2">Backup & Restore Database</h3>
           <p class="text-xs text-slate-500">Simpan file <b>.json</b> ke Google Drive atau WhatsApp Anda sebagai cadangan data offline.</p>

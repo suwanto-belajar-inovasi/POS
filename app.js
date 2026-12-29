@@ -660,35 +660,309 @@ async function exportTransactionsCSV() {
 }
 
 // --- LAPORAN & GRAFIK ---
+let reportPeriod = "today"; // today | week | month | year
+let reportChartType = "bar"; // bar | line | doughnut
+
+function setReportPeriod(period) {
+  reportPeriod = period;
+  renderReports();
+}
+
+function setChartType(type) {
+  reportChartType = type;
+  renderReports();
+}
+
+function getDateRanges(period) {
+  const now = new Date();
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+  const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+
+  let currStart, currEnd, prevStart, prevEnd, label;
+
+  if (period === "today") {
+    currStart = startOfDay(now);
+    currEnd = endOfDay(now);
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    prevStart = startOfDay(yesterday);
+    prevEnd = endOfDay(yesterday);
+    label = "Hari Ini vs Kemarin";
+  } else if (period === "week") {
+    const day = now.getDay();
+    const diffToMonday = day === 0 ? 6 : day - 1;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - diffToMonday);
+    currStart = startOfDay(monday);
+    currEnd = endOfDay(now);
+
+    const prevMonday = new Date(monday);
+    prevMonday.setDate(monday.getDate() - 7);
+    const prevSunday = new Date(monday);
+    prevSunday.setDate(monday.getDate() - 1);
+    prevStart = startOfDay(prevMonday);
+    prevEnd = endOfDay(prevSunday);
+    label = "Minggu Ini vs Minggu Lalu";
+  } else if (period === "month") {
+    currStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    currEnd = endOfDay(now);
+    prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+    prevEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    label = "Bulan Ini vs Bulan Lalu";
+  } else {
+    currStart = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+    currEnd = endOfDay(now);
+    prevStart = new Date(now.getFullYear() - 1, 0, 1, 0, 0, 0, 0);
+    prevEnd = new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59, 999);
+    label = "Tahun Ini vs Tahun Lalu";
+  }
+  return { currStart, currEnd, prevStart, prevEnd, label };
+}
+
+function renderDiffBadge(elId, curr, prev) {
+  const el = document.getElementById(elId);
+  let pct = 0;
+  if (prev === 0) pct = curr > 0 ? 100 : 0;
+  else pct = ((curr - prev) / prev) * 100;
+
+  const rounded = Math.round(pct);
+  if (rounded > 0) {
+    el.textContent = `▲ +${rounded}%`;
+    el.className = "text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600";
+  } else if (rounded < 0) {
+    el.textContent = `▼ ${rounded}%`;
+    el.className = "text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600";
+  } else {
+    el.textContent = `• 0%`;
+    el.className = "text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500";
+  }
+}
+
 async function renderReports() {
-  const txs = await db.transactions.toArray();
-  const items = await db.transactionItems.toArray();
-  const omzet = txs.reduce((s, t) => s + t.total, 0);
-  const modal = items.reduce((s, i) => s + i.buyPrice * i.qty, 0);
+  // Update style tombol filter periode & jenis bagan
+  document.querySelectorAll(".period-btn").forEach((btn) => {
+    const active = btn.dataset.period === reportPeriod;
+    btn.className = `period-btn px-3 py-1.5 rounded-lg transition ${
+      active ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+    }`;
+  });
+  document.querySelectorAll(".chart-type-btn").forEach((btn) => {
+    const active = btn.dataset.type === reportChartType;
+    btn.className = `chart-type-btn px-3 py-1 rounded-lg flex items-center gap-1 transition ${
+      active ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
+    }`;
+  });
 
-  document.getElementById("stat-tx").textContent = txs.length;
-  document.getElementById("stat-omzet").textContent = formatRp(omzet);
-  document.getElementById("stat-profit").textContent = formatRp(omzet - modal);
+  const [allTxs, allItems, allProducts] = await Promise.all([
+    db.transactions.toArray(),
+    db.transactionItems.toArray(),
+    db.products.toArray()
+  ]);
 
-  const labels = [],
-    values = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    labels.push(d.toLocaleDateString("id-ID", { weekday: "short", day: "numeric" }));
-    values.push(txs.filter((t) => t.date.startsWith(key)).reduce((s, t) => s + t.total, 0));
+  const { currStart, currEnd, prevStart, prevEnd, label } = getDateRanges(reportPeriod);
+  document.getElementById("report-period-subtitle").textContent = `Perbandingan ${label}`;
+
+  const filterTx = (start, end) =>
+    allTxs.filter((t) => {
+      const d = new Date(t.date);
+      return d >= start && d <= end;
+    });
+
+  const currTxs = filterTx(currStart, currEnd);
+  const prevTxs = filterTx(prevStart, prevEnd);
+
+  const currIds = new Set(currTxs.map((t) => t.id));
+  const prevIds = new Set(prevTxs.map((t) => t.id));
+
+  const currItems = allItems.filter((i) => currIds.has(i.transactionId));
+  const prevItems = allItems.filter((i) => prevIds.has(i.transactionId));
+
+  const calcStats = (txs, items) => {
+    const omzet = txs.reduce((s, t) => s + t.total, 0);
+    const modal = items.reduce((s, i) => s + (i.buyPrice || 0) * i.qty, 0);
+    return { count: txs.length, omzet, profit: omzet - modal };
+  };
+
+  const curr = calcStats(currTxs, currItems);
+  const prev = calcStats(prevTxs, prevItems);
+
+  // Isi Kartu Statistik & Perbandingan
+  document.getElementById("stat-tx").textContent = curr.count;
+  document.getElementById("prev-tx").textContent = `Sebelumnya: ${prev.count}`;
+  renderDiffBadge("diff-tx", curr.count, prev.count);
+
+  document.getElementById("stat-omzet").textContent = formatRp(curr.omzet);
+  document.getElementById("prev-omzet").textContent = `Sebelumnya: ${formatRp(prev.omzet)}`;
+  renderDiffBadge("diff-omzet", curr.omzet, prev.omzet);
+
+  document.getElementById("stat-profit").textContent = formatRp(curr.profit);
+  document.getElementById("prev-profit").textContent = `Sebelumnya: ${formatRp(prev.profit)}`;
+  renderDiffBadge("diff-profit", curr.profit, prev.profit);
+
+  // --- DATA GRAFIK ---
+  let labels = [];
+  let values = [];
+  const productMap = new Map(allProducts.map((p) => [p.id, p]));
+
+  if (reportChartType === "doughnut") {
+    document.getElementById("chart-title").textContent = `Proporsi Omzet per Kategori (${label.split(" vs ")[0]})`;
+    const catTotals = {};
+    currItems.forEach((i) => {
+      const prod = productMap.get(i.productId);
+      const cat = prod?.category || "Lainnya";
+      catTotals[cat] = (catTotals[cat] || 0) + i.subtotal;
+    });
+    labels = Object.keys(catTotals);
+    values = Object.values(catTotals);
+    if (labels.length === 0) {
+      labels = ["Belum ada data"];
+      values = [1];
+    }
+  } else {
+    document.getElementById("chart-title").textContent = `Grafik Omzet (${label.split(" vs ")[0]})`;
+    if (reportPeriod === "today") {
+      // Kelompok per 3 jam (00-03, 03-06, ..., 21-24)
+      for (let h = 0; h < 24; h += 3) {
+        labels.push(`${String(h).padStart(2, "0")}:00`);
+        values.push(
+          currTxs
+            .filter((t) => {
+              const hr = new Date(t.date).getHours();
+              return hr >= h && hr < h + 3;
+            })
+            .reduce((s, t) => s + t.total, 0)
+        );
+      }
+    } else if (reportPeriod === "week") {
+      const days = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(currStart);
+        d.setDate(currStart.getDate() + i);
+        labels.push(`${days[i]}, ${d.getDate()}`);
+        values.push(
+          currTxs
+            .filter((t) => new Date(t.date).toDateString() === d.toDateString())
+            .reduce((s, t) => s + t.total, 0)
+        );
+      }
+    } else if (reportPeriod === "month") {
+      const daysInMonth = new Date(currStart.getFullYear(), currStart.getMonth() + 1, 0).getDate();
+      for (let day = 1; day <= daysInMonth; day++) {
+        labels.push(`${day}`);
+        values.push(
+          currTxs
+            .filter((t) => new Date(t.date).getDate() === day)
+            .reduce((s, t) => s + t.total, 0)
+        );
+      }
+    } else {
+      const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      for (let m = 0; m < 12; m++) {
+        labels.push(months[m]);
+        values.push(
+          currTxs
+            .filter((t) => new Date(t.date).getMonth() === m)
+            .reduce((s, t) => s + t.total, 0)
+        );
+      }
+    }
   }
 
   if (chartInstance) chartInstance.destroy();
+  const colors = ["#2563eb", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"];
+
   chartInstance = new Chart(document.getElementById("salesChart"), {
-    type: "bar",
+    type: reportChartType,
     data: {
       labels,
-      datasets: [{ label: "Omzet (Rp)", data: values, backgroundColor: "#2563eb", borderRadius: 8 }]
+      datasets: [
+        {
+          label: "Omzet (Rp)",
+          data: values,
+          backgroundColor: reportChartType === "doughnut" ? colors : "#2563eb",
+          borderColor: reportChartType === "line" ? "#2563eb" : "#ffffff",
+          borderWidth: reportChartType === "line" ? 3 : 1,
+          tension: 0.35,
+          fill: reportChartType === "line",
+          borderRadius: reportChartType === "bar" ? 8 : 0
+        }
+      ]
     },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: reportChartType === "doughnut", position: "bottom" }
+      },
+      scales:
+        reportChartType === "doughnut"
+          ? {}
+          : { y: { beginAtZero: true } }
+    }
   });
+
+  // --- 5 PRODUK TERLARIS ---
+  const soldMap = {};
+  currItems.forEach((i) => {
+    if (!soldMap[i.productName]) soldMap[i.productName] = { name: i.productName, qty: 0, omzet: 0 };
+    soldMap[i.productName].qty += i.qty;
+    soldMap[i.productName].omzet += i.subtotal;
+  });
+  const top5 = Object.values(soldMap)
+    .sort((a, b) => b.qty - a.qty)
+    .slice(0, 5);
+
+  const topContainer = document.getElementById("top-products-list");
+  if (top5.length === 0) {
+    topContainer.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Belum ada penjualan pada periode ini.</div>`;
+  } else {
+    topContainer.innerHTML = top5
+      .map(
+        (p, idx) => `
+      <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">${idx + 1}</span>
+          <div class="min-w-0">
+            <div class="font-semibold text-xs truncate">${p.name}</div>
+            <div class="text-[11px] text-slate-500">${p.qty} terjual</div>
+          </div>
+        </div>
+        <div class="font-bold text-xs text-blue-600 shrink-0">${formatRp(p.omzet)}</div>
+      </div>
+    `
+      )
+      .join("");
+  }
+
+  // --- STOK MENIPIS (<= 10) ---
+  const lowStock = allProducts
+    .filter((p) => p.stock <= 10)
+    .sort((a, b) => a.stock - b.stock);
+
+  const lowContainer = document.getElementById("low-stock-list");
+  if (lowStock.length === 0) {
+    lowContainer.innerHTML = `<div class="text-xs text-emerald-600 text-center py-6 font-medium">Semua stok produk dalam kondisi aman.</div>`;
+  } else {
+    lowContainer.innerHTML = lowStock
+      .map(
+        (p) => `
+      <div class="flex items-center justify-between p-2.5 rounded-xl ${p.stock === 0 ? "bg-red-50" : "bg-amber-50/70"}">
+        <div class="min-w-0">
+          <div class="font-semibold text-xs truncate text-slate-800">${p.name}</div>
+          <div class="text-[11px] text-slate-500">${p.category || "Umum"} • SKU: ${p.sku || "-"}</div>
+        </div>
+        <span class="text-xs font-bold px-2.5 py-1 rounded-full shrink-0 ${
+          p.stock === 0 ? "bg-red-600 text-white" : "bg-amber-200 text-amber-800"
+        }">
+          ${p.stock === 0 ? "Habis" : `Sisa ${p.stock}`}
+        </span>
+      </div>
+    `
+      )
+      .join("");
+  }
+
+  lucide.createIcons();
 }
 
 // --- PENGATURAN & BACKUP ---

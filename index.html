@@ -205,14 +205,43 @@
         </div>
       </section>
 
-      <!-- TAB 3: RIWAYAT TRANSAKSI -->
+     <!-- TAB 3: RIWAYAT TRANSAKSI -->
       <section id="tab-riwayat" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
-        <div class="flex justify-between items-center">
-          <h2 class="text-xl font-bold">Riwayat Transaksi</h2>
-          <button onclick="exportTransactionsCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">Riwayat Transaksi</h2>
+          <button onclick="exportTransactionsCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 w-fit">
             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export CSV
           </button>
         </div>
+
+        <!-- Bar Filter Periode, Pencarian No. Struk, & Limit Data -->
+        <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:flex-row gap-3 justify-between items-stretch lg:items-center">
+          <div class="inline-flex flex-wrap bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+            <button onclick="setHistoryPeriod('all')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="all">Semua</button>
+            <button onclick="setHistoryPeriod('today')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="today">Hari Ini</button>
+            <button onclick="setHistoryPeriod('week')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="week">Minggu Ini</button>
+            <button onclick="setHistoryPeriod('month')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="month">Bulan Ini</button>
+            <button onclick="setHistoryPeriod('year')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="year">Tahun Ini</button>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <div class="relative flex-1 sm:w-56">
+              <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
+              <input type="text" id="history-search" oninput="historyPage = 1; renderHistory();" placeholder="Cari No. Struk..." class="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div class="flex items-center gap-2 text-xs text-slate-600">
+              <span>Tampilkan:</span>
+              <select id="history-limit" onchange="changeHistoryLimit()" class="border border-slate-200 rounded-xl px-2.5 py-2 font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="10">10</option>
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabel Riwayat -->
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
           <table class="w-full text-sm text-left">
             <thead class="bg-slate-50 text-slate-500 border-b">
@@ -226,6 +255,16 @@
             </thead>
             <tbody id="history-table-body" class="divide-y divide-slate-100"></tbody>
           </table>
+
+          <!-- Paginasi -->
+          <div class="p-3.5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <div id="history-pagination-info">Menampilkan 0 dari 0 transaksi</div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-hist-prev" onclick="changeHistoryPage(-1)" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
+              <span id="history-page-label" class="px-2 font-bold text-slate-700">Hal 1</span>
+              <button id="btn-hist-next" onclick="changeHistoryPage(1)" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed">Berikutnya</button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -397,7 +436,7 @@
   </main>
 
   <!-- Modal Kamera Barcode Scanner -->
-  <div id="scanner-modal" class="hidden fixed inset-0 bg-slate-900/80 z-50 flex items-center justify-center p-4">
+  <div id="scanner-modal" class="hidden fixed inset-0 bg-slate-900/80 z-[9999] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
       <div class="p-4 border-b flex justify-between items-center">
         <h3 class="font-bold text-sm flex items-center gap-2"><i data-lucide="camera" class="w-4 h-4 text-blue-600"></i> Scan Barcode Produk</h3>

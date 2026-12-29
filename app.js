@@ -69,7 +69,7 @@ function speakNotification(text) {
 }
 
 // --- SCAN BARCODE KAMERA (html5-qrcode) ---
-function openScannerModal() {
+function openScannerModal(onScanCallback = null) {
   document.getElementById("scanner-modal").classList.remove("hidden");
   html5QrCode = new Html5Qrcode("qr-reader");
   html5QrCode
@@ -78,6 +78,13 @@ function openScannerModal() {
       { fps: 10, qrbox: { width: 250, height: 150 } },
       async (decodedText) => {
         await closeScannerModal();
+        // Jika dipanggil dari modal Tambah/Edit Produk
+        if (typeof onScanCallback === "function") {
+          onScanCallback(decodedText);
+          speakNotification("Barcode terbaca");
+          return;
+        }
+        // Default: dipanggil dari halaman Kasir
         const products = await db.products.toArray();
         const match = products.find(
           (p) => (p.sku || "").toLowerCase() === decodedText.toLowerCase()
@@ -553,23 +560,34 @@ async function openProductModal(id = null) {
   const p = id
     ? await db.products.get(id)
     : { name: "", sku: "", category: "Umum", buyPrice: "", sellPrice: "", stock: "" };
+
   const { value: formValues } = await Swal.fire({
     title: id ? "Edit Produk" : "Tambah Produk",
     html: `
-      <input id="sw-name" class="swal2-input" placeholder="Nama Produk" value="${p.name}">
-      <input id="sw-sku" class="swal2-input" placeholder="SKU / Barcode" value="${p.sku || ""}">
-      <input id="sw-cat" class="swal2-input" placeholder="Kategori" value="${p.category || ""}">
-      <input id="sw-buy" type="number" class="swal2-input" placeholder="Harga Modal" value="${p.buyPrice}">
-      <input id="sw-sell" type="number" class="swal2-input" placeholder="Harga Jual" value="${p.sellPrice}">
-      <input id="sw-stock" type="number" class="swal2-input" placeholder="Stok" value="${p.stock}">
+      <div class="space-y-2.5 text-left mt-2">
+        <input id="sw-name" class="w-full p-2.5 border rounded-xl text-sm" placeholder="Nama Produk" value="${p.name}">
+        <div class="flex gap-2">
+          <input id="sw-sku" class="flex-1 p-2.5 border rounded-xl text-sm" placeholder="SKU / Barcode" value="${p.sku || ""}">
+          <button type="button" onclick="scanBarcodeForProduct()" class="bg-slate-900 hover:bg-slate-800 text-white px-3.5 rounded-xl text-xs font-semibold shrink-0">
+            Scan
+          </button>
+        </div>
+        <input id="sw-cat" class="w-full p-2.5 border rounded-xl text-sm" placeholder="Kategori (cth: Minuman)" value="${p.category || ""}">
+        <div class="grid grid-cols-2 gap-2">
+          <input id="sw-buy" type="number" class="w-full p-2.5 border rounded-xl text-sm" placeholder="Harga Modal" value="${p.buyPrice}">
+          <input id="sw-sell" type="number" class="w-full p-2.5 border rounded-xl text-sm" placeholder="Harga Jual" value="${p.sellPrice}">
+        </div>
+        <input id="sw-stock" type="number" class="w-full p-2.5 border rounded-xl text-sm" placeholder="Stok" value="${p.stock}">
+      </div>
     `,
     focusConfirm: false,
     showCancelButton: true,
     confirmButtonText: "Simpan",
+    cancelButtonText: "Batal",
     preConfirm: () => ({
-      name: document.getElementById("sw-name").value,
-      sku: document.getElementById("sw-sku").value,
-      category: document.getElementById("sw-cat").value || "Umum",
+      name: document.getElementById("sw-name").value.trim(),
+      sku: document.getElementById("sw-sku").value.trim(),
+      category: document.getElementById("sw-cat").value.trim() || "Umum",
       buyPrice: Number(document.getElementById("sw-buy").value),
       sellPrice: Number(document.getElementById("sw-sell").value),
       stock: Number(document.getElementById("sw-stock").value)
@@ -581,6 +599,13 @@ async function openProductModal(id = null) {
     else await db.products.add(formValues);
     renderProductTable();
   }
+}
+
+function scanBarcodeForProduct() {
+  openScannerModal((decodedText) => {
+    const skuInput = document.getElementById("sw-sku");
+    if (skuInput) skuInput.value = decodedText;
+  });
 }
 
 async function renderProductTable() {
@@ -619,23 +644,140 @@ async function deleteProduct(id) {
 }
 
 // --- RIWAYAT & EXPORT CSV ---
+let historyPeriod = "all"; // all | today | week | month | year
+let historyPage = 1;
+let historyLimit = 10;
+
+function setHistoryPeriod(period) {
+  historyPeriod = period;
+  historyPage = 1;
+  renderHistory();
+}
+
+function changeHistoryLimit() {
+  historyLimit = Number(document.getElementById("history-limit").value);
+  historyPage = 1;
+  renderHistory();
+}
+
+function changeHistoryPage(delta) {
+  historyPage += delta;
+  renderHistory();
+}
+
 async function renderHistory() {
-  const txs = (await db.transactions.toArray()).reverse();
-  document.getElementById("history-table-body").innerHTML = txs
+  // Update style tombol filter periode
+  document.querySelectorAll(".hist-period-btn").forEach((btn) => {
+    const active = btn.dataset.period === historyPeriod;
+    btn.className = `hist-period-btn px-3 py-1.5 rounded-lg transition ${
+      active ? "bg-white text-blue-600 shadow-sm" : "text-slate-600 hover:text-slate-900"
+    }`;
+  });
+
+  const q = (document.getElementById("history-search")?.value || "").toLowerCase().trim();
+  let txs = (await db.transactions.toArray()).reverse();
+
+  // Filter berdasarkan periode
+  if (historyPeriod !== "all") {
+    const { currStart, currEnd } = getDateRanges(historyPeriod);
+    txs = txs.filter((t) => {
+      const d = new Date(t.date);
+      return d >= currStart && d <= currEnd;
+    });
+  }
+
+  // Filter berdasarkan pencarian No. Struk
+  if (q) {
+    txs = txs.filter((t) => (t.invoiceNo || "").toLowerCase().includes(q));
+  }
+
+  // Hitung paginasi
+  const totalData = txs.length;
+  const totalPages = Math.max(1, Math.ceil(totalData / historyLimit));
+  if (historyPage > totalPages) historyPage = totalPages;
+  if (historyPage < 1) historyPage = 1;
+
+  const startIdx = (historyPage - 1) * historyLimit;
+  const pagedTxs = txs.slice(startIdx, startIdx + historyLimit);
+
+  const tbody = document.getElementById("history-table-body");
+  if (pagedTxs.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">Tidak ada transaksi ditemukan.</td></tr>`;
+  } else {
+    tbody.innerHTML = pagedTxs
+      .map(
+        (t) => `
+      <tr class="hover:bg-slate-50">
+        <td class="p-3.5 font-bold text-slate-800">${t.invoiceNo}</td>
+        <td class="p-3.5 text-xs text-slate-500">${new Date(t.date).toLocaleString("id-ID")}</td>
+        <td class="p-3.5"><span class="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded-full font-medium">${t.paymentMethod}</span></td>
+        <td class="p-3.5 font-bold">${formatRp(t.total)}</td>
+        <td class="p-3.5 text-right space-x-2 whitespace-nowrap">
+          <button onclick="viewHistoryDetail(${t.id})" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Detail</button>
+          <button onclick="reprint(${t.id})" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold">Cetak Ulang</button>
+        </td>
+      </tr>
+    `
+      )
+      .join("");
+  }
+
+  // Update info & tombol paginasi
+  const endIdx = Math.min(startIdx + historyLimit, totalData);
+  document.getElementById("history-pagination-info").textContent =
+    totalData === 0
+      ? "Menampilkan 0 dari 0 transaksi"
+      : `Menampilkan ${startIdx + 1}–${endIdx} dari ${totalData} transaksi`;
+  document.getElementById("history-page-label").textContent = `Hal ${historyPage} / ${totalPages}`;
+  document.getElementById("btn-hist-prev").disabled = historyPage <= 1;
+  document.getElementById("btn-hist-next").disabled = historyPage >= totalPages;
+}
+
+async function viewHistoryDetail(txId) {
+  const tx = await db.transactions.get(txId);
+  if (!tx) return;
+  const items = await db.transactionItems.where("transactionId").equals(txId).toArray();
+
+  const itemsHtml = items
     .map(
-      (t) => `
-    <tr class="hover:bg-slate-50">
-      <td class="p-3.5 font-bold">${t.invoiceNo}</td>
-      <td class="p-3.5 text-xs text-slate-500">${new Date(t.date).toLocaleString("id-ID")}</td>
-      <td class="p-3.5"><span class="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded-full font-medium">${t.paymentMethod}</span></td>
-      <td class="p-3.5 font-bold">${formatRp(t.total)}</td>
-      <td class="p-3.5 text-right">
-        <button onclick="reprint(${t.id})" class="text-blue-600 hover:underline text-xs font-semibold">Cetak Ulang</button>
-      </td>
-    </tr>
-  `
+      (i) => `
+      <div class="flex justify-between py-1.5 border-b border-slate-100 text-xs">
+        <div class="text-left">
+          <div class="font-semibold text-slate-800">${i.productName}</div>
+          <div class="text-slate-400">${i.qty} x ${formatRp(i.price)}</div>
+        </div>
+        <div class="font-semibold text-slate-800">${formatRp(i.subtotal)}</div>
+      </div>
+    `
     )
     .join("");
+
+  Swal.fire({
+    title: `Detail ${tx.invoiceNo}`,
+    html: `
+      <div class="text-left space-y-3 mt-2">
+        <div class="bg-slate-50 p-3 rounded-xl text-xs space-y-1 text-slate-600">
+          <div class="flex justify-between"><span>Waktu:</span><span class="font-semibold text-slate-800">${new Date(tx.date).toLocaleString("id-ID")}</span></div>
+          <div class="flex justify-between"><span>Metode:</span><span class="font-semibold text-blue-600">${tx.paymentMethod}</span></div>
+        </div>
+        <div class="max-h-48 overflow-y-auto px-1">${itemsHtml}</div>
+        <div class="border-t pt-2.5 space-y-1 text-xs">
+          <div class="flex justify-between text-slate-500"><span>Subtotal</span><span>${formatRp(tx.subtotal)}</span></div>
+          ${tx.discount ? `<div class="flex justify-between text-slate-500"><span>Diskon</span><span>-${formatRp(tx.discount)}</span></div>` : ""}
+          ${tx.tax ? `<div class="flex justify-between text-slate-500"><span>Pajak</span><span>${formatRp(tx.tax)}</span></div>` : ""}
+          <div class="flex justify-between text-sm font-bold text-slate-900 pt-1"><span>Total</span><span class="text-blue-600">${formatRp(tx.total)}</span></div>
+          <div class="flex justify-between text-slate-500"><span>Bayar</span><span>${formatRp(tx.cash)}</span></div>
+          <div class="flex justify-between text-emerald-600 font-semibold"><span>Kembalian</span><span>${formatRp(tx.change)}</span></div>
+        </div>
+      </div>
+    `,
+    confirmButtonText: "Tutup",
+    showDenyButton: true,
+    denyButtonText: "Cetak Ulang",
+    denyButtonColor: "#2563eb"
+  }).then((res) => {
+    if (res.isDenied) reprint(txId);
+  });
 }
 
 async function reprint(txId) {
@@ -658,7 +800,6 @@ async function exportTransactionsCSV() {
   a.download = `laporan-pos-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 }
-
 // --- LAPORAN & GRAFIK ---
 let reportPeriod = "today"; // today | week | month | year
 let reportChartType = "bar"; // bar | line | doughnut

@@ -490,7 +490,6 @@ function printReceiptFallback(tx, items) {
       <div>${storeSettings.storePhone}</div>
     </div>
     <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
-    <div>No: ${tx.invoiceNo}<br>Tgl: ${new Date(tx.date).toLocaleString("id-ID")}<br>Bayar: ${tx.paymentMethod}</div>
     <div>No: ${tx.invoiceNo}<br>Plg: ${tx.customerName || "Umum"}<br>Tgl: ${new Date(tx.date).toLocaleString("id-ID")}<br>Bayar: ${tx.paymentMethod}</div>
     <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
     ${items
@@ -686,7 +685,7 @@ function changeHistoryPage(delta) {
 async function renderHistory() {
   document.querySelectorAll(".hist-period-btn").forEach((btn) => {
     const active = btn.dataset.period === historyPeriod;
-    btn.className = `hist-period-btn px-3 py-1.5 rounded-lg transition ${
+    btn.className = `hist-period-btn shrink-0 px-3 py-1.5 rounded-lg transition ${
       active ? "bg-white text-blue-600 shadow-sm" : "text-slate-600 hover:text-slate-900"
     }`;
   });
@@ -710,6 +709,11 @@ async function renderHistory() {
     );
   }
 
+  // Ringkasan sesuai filter aktif
+  const filteredOmzet = txs.reduce((s, t) => s + t.total, 0);
+  const subEl = document.getElementById("history-summary-subtitle");
+  if (subEl) subEl.textContent = `Total ${txs.length} transaksi • Omzet ${formatRp(filteredOmzet)}`;
+
   const totalData = txs.length;
   const totalPages = Math.max(1, Math.ceil(totalData / historyLimit));
   if (historyPage > totalPages) historyPage = totalPages;
@@ -719,20 +723,24 @@ async function renderHistory() {
   const pagedTxs = txs.slice(startIdx, startIdx + historyLimit);
 
   const tbody = document.getElementById("history-table-body");
+  const cardBody = document.getElementById("history-card-body");
+
   if (pagedTxs.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-xs text-slate-400">Tidak ada transaksi ditemukan.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-xs text-slate-400">Tidak ada transaksi ditemukan.</td></tr>`;
+    if (cardBody) cardBody.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">Tidak ada transaksi ditemukan.</div>`;
   } else {
+    // Render Tabel (Desktop/Tablet)
     tbody.innerHTML = pagedTxs
       .map(
         (t) => `
-      <tr class="hover:bg-slate-50">
+      <tr class="hover:bg-slate-50 transition">
         <td class="p-3.5 font-bold">
           <button onclick="viewHistoryDetail(${t.id})" class="text-blue-600 hover:underline text-left">${t.invoiceNo}</button>
         </td>
         <td class="p-3.5 font-medium text-slate-700">${t.customerName || "Umum"}</td>
         <td class="p-3.5 text-xs text-slate-500">${new Date(t.date).toLocaleString("id-ID")}</td>
-        <td class="p-3.5"><span class="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded-full font-medium">${t.paymentMethod}</span></td>
-        <td class="p-3.5 font-bold">${formatRp(t.total)}</td>
+        <td class="p-3.5"><span class="text-xs bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-semibold">${t.paymentMethod}</span></td>
+        <td class="p-3.5 font-bold text-slate-900">${formatRp(t.total)}</td>
         <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
           <button onclick="viewHistoryDetail(${t.id})" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Detail</button>
           <button onclick="reprint(${t.id})" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold">Cetak Ulang</button>
@@ -741,6 +749,33 @@ async function renderHistory() {
     `
       )
       .join("");
+
+    // Render Kartu (Mobile)
+    if (cardBody) {
+      cardBody.innerHTML = pagedTxs
+        .map(
+          (t) => `
+        <div class="p-4 space-y-2.5">
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <button onclick="viewHistoryDetail(${t.id})" class="font-bold text-sm text-blue-600 hover:underline">${t.invoiceNo}</button>
+              <div class="text-xs font-medium text-slate-700">${t.customerName || "Umum"}</div>
+              <div class="text-[11px] text-slate-400">${new Date(t.date).toLocaleString("id-ID")}</div>
+            </div>
+            <div class="text-right">
+              <div class="font-bold text-sm text-slate-900">${formatRp(t.total)}</div>
+              <span class="inline-block mt-1 text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-semibold">${t.paymentMethod}</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="viewHistoryDetail(${t.id})" class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Lihat Detail</button>
+            <button onclick="reprint(${t.id})" class="py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold">Cetak Ulang</button>
+          </div>
+        </div>
+      `
+        )
+        .join("");
+    }
   }
 
   const endIdx = Math.min(startIdx + historyLimit, totalData);

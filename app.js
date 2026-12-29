@@ -158,6 +158,7 @@ async function printViaBluetooth(tx, items) {
   if (storeSettings.storePhone) text += `${storeSettings.storePhone}\n`;
   text += "\x1B\x61\x00"; // Align Left
   text += line;
+  text += `Plg: ${tx.customerName || "Umum"}\n`;
   text += `No: ${tx.invoiceNo}\n`;
   text += `Tgl: ${new Date(tx.date).toLocaleString("id-ID")}\n`;
   text += `Metode: ${tx.paymentMethod}\n`;
@@ -346,13 +347,6 @@ function updateQty(idx, delta) {
   renderCart();
 }
 
-function clearCart() {
-  cart = [];
-  document.getElementById("discount-input").value = 0;
-  document.getElementById("cash-input").value = "";
-  renderCart();
-}
-
 function getTotals() {
   const subtotal = cart.reduce((s, i) => s + i.sellPrice * i.qty, 0);
   const discount = Number(document.getElementById("discount-input").value || 0);
@@ -419,6 +413,14 @@ function calculateChange() {
   document.getElementById("change-output").textContent = formatRp(Math.max(0, cash - total));
 }
 
+function clearCart() {
+  cart = [];
+  document.getElementById("customer-name").value = "";
+  document.getElementById("discount-input").value = 0;
+  document.getElementById("cash-input").value = "";
+  renderCart();
+}
+
 async function checkout() {
   if (cart.length === 0)
     return Swal.fire("Keranjang Kosong", "Pilih produk terlebih dahulu.", "warning");
@@ -428,9 +430,11 @@ async function checkout() {
   if (paymentMethod === "Tunai" && cash < total)
     return Swal.fire("Pembayaran Kurang", "Uang tunai lebih kecil dari total tagihan.", "error");
 
+  const customerName = document.getElementById("customer-name").value.trim() || "Umum";
   const invoiceNo = "INV-" + Date.now().toString().slice(-6);
   const tx = {
     invoiceNo,
+    customerName,
     date: new Date().toISOString(),
     subtotal,
     discount,
@@ -457,7 +461,7 @@ async function checkout() {
   }
 
   speakNotification(
-    `Pembayaran ${paymentMethod} sebesar ${total.toLocaleString("id-ID")} rupiah berhasil diterima`
+    `Pembayaran ${paymentMethod} atas nama ${customerName} sebesar ${total.toLocaleString("id-ID")} rupiah berhasil diterima`
   );
 
   if (btCharacteristic) {
@@ -471,7 +475,7 @@ async function checkout() {
   Swal.fire({
     icon: "success",
     title: "Pembayaran Sukses",
-    text: `${invoiceNo} (${paymentMethod})`,
+    text: `${invoiceNo} - ${customerName} (${paymentMethod})`,
     timer: 1800,
     showConfirmButton: false
   });
@@ -487,6 +491,7 @@ function printReceiptFallback(tx, items) {
     </div>
     <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
     <div>No: ${tx.invoiceNo}<br>Tgl: ${new Date(tx.date).toLocaleString("id-ID")}<br>Bayar: ${tx.paymentMethod}</div>
+    <div>No: ${tx.invoiceNo}<br>Plg: ${tx.customerName || "Umum"}<br>Tgl: ${new Date(tx.date).toLocaleString("id-ID")}<br>Bayar: ${tx.paymentMethod}</div>
     <hr style="border:none; border-top:1px dashed #000; margin:6px 0;">
     ${items
       .map(
@@ -510,15 +515,28 @@ function printReceiptFallback(tx, items) {
 
 // --- PRODUK & IMPORT EXCEL/CSV ---
 function downloadProductTemplate() {
-  const csv =
-    "name,sku,category,buyPrice,sellPrice,stock\n" +
-    "Air Mineral 600ml,MIN01,Minuman,2500,5000,100\n" +
-    "Roti Tawar,SNK03,Snack,10000,15000,20\n";
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "template-produk-pos.csv";
-  a.click();
+  const sampleData = [
+    {
+      "Nama Produk": "Air Mineral 600ml",
+      "SKU": "MIN01",
+      "Kategori": "Minuman",
+      "Harga Modal": 2500,
+      "Harga Jual": 5000,
+      "Stok": 100
+    },
+    {
+      "Nama Produk": "Roti Tawar",
+      "SKU": "SNK03",
+      "Kategori": "Snack",
+      "Harga Modal": 10000,
+      "Harga Jual": 15000,
+      "Stok": 20
+    }
+  ];
+  const worksheet = XLSX.utils.json_to_sheet(sampleData);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Template Produk");
+  XLSX.writeFile(workbook, "template-produk-pos.xlsx");
 }
 
 async function importProductsExcel(event) {
@@ -532,26 +550,26 @@ async function importProductsExcel(event) {
     const rows = XLSX.utils.sheet_to_json(sheet);
 
     const newProducts = rows
-      .filter((r) => r.name || r.Nama || r["Nama Produk"])
+      .filter((r) => r["Nama Produk"] || r.name || r.Nama)
       .map((r) => ({
-        name: String(r.name || r.Nama || r["Nama Produk"]).trim(),
-        sku: String(r.sku || r.SKU || r.Barcode || "").trim(),
-        category: String(r.category || r.Kategori || "Umum").trim(),
-        buyPrice: Number(r.buyPrice || r.Modal || r["Harga Modal"] || 0),
-        sellPrice: Number(r.sellPrice || r.Jual || r["Harga Jual"] || 0),
-        stock: Number(r.stock || r.Stok || 0)
+        name: String(r["Nama Produk"] || r.name || r.Nama).trim(),
+        sku: String(r.SKU || r.sku || r.Barcode || "").trim(),
+        category: String(r.Kategori || r.category || "Umum").trim(),
+        buyPrice: Number(r["Harga Modal"] || r.buyPrice || r.Modal || 0),
+        sellPrice: Number(r["Harga Jual"] || r.sellPrice || r.Jual || 0),
+        stock: Number(r.Stok || r.stock || 0)
       }));
 
     if (newProducts.length === 0) {
-      return Swal.fire("Kosong", "Tidak ada data produk valid yang ditemukan di file.", "warning");
+      return Swal.fire("Kosong", "Tidak ada data produk valid yang ditemukan di file Excel.", "warning");
     }
 
     await db.products.bulkAdd(newProducts);
     renderProductTable();
     renderCashierProducts();
-    Swal.fire("Berhasil", `${newProducts.length} produk berhasil diimport!`, "success");
+    Swal.fire("Berhasil", `${newProducts.length} produk berhasil diimport dari Excel!`, "success");
   } catch (err) {
-    Swal.fire("Gagal Import", "Pastikan format file Excel/CSV sesuai template.", "error");
+    Swal.fire("Gagal Import", "Pastikan file berformat Excel (.xlsx/.xls) sesuai template.", "error");
   }
   event.target.value = "";
 }
@@ -666,7 +684,6 @@ function changeHistoryPage(delta) {
 }
 
 async function renderHistory() {
-  // Update style tombol filter periode
   document.querySelectorAll(".hist-period-btn").forEach((btn) => {
     const active = btn.dataset.period === historyPeriod;
     btn.className = `hist-period-btn px-3 py-1.5 rounded-lg transition ${
@@ -677,21 +694,22 @@ async function renderHistory() {
   const q = (document.getElementById("history-search")?.value || "").toLowerCase().trim();
   let txs = (await db.transactions.toArray()).reverse();
 
-  // Filter berdasarkan periode
   if (historyPeriod !== "all") {
     const { currStart, currEnd } = getDateRanges(historyPeriod);
     txs = txs.filter((t) => {
       const d = new Date(t.date);
-      return d >= currStart && d <= currEnd;
+      return d >= currStart && d <= endOfDayFix(currEnd);
     });
   }
 
-  // Filter berdasarkan pencarian No. Struk
   if (q) {
-    txs = txs.filter((t) => (t.invoiceNo || "").toLowerCase().includes(q));
+    txs = txs.filter(
+      (t) =>
+        (t.invoiceNo || "").toLowerCase().includes(q) ||
+        (t.customerName || "umum").toLowerCase().includes(q)
+    );
   }
 
-  // Hitung paginasi
   const totalData = txs.length;
   const totalPages = Math.max(1, Math.ceil(totalData / historyLimit));
   if (historyPage > totalPages) historyPage = totalPages;
@@ -702,19 +720,22 @@ async function renderHistory() {
 
   const tbody = document.getElementById("history-table-body");
   if (pagedTxs.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center text-xs text-slate-400">Tidak ada transaksi ditemukan.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-xs text-slate-400">Tidak ada transaksi ditemukan.</td></tr>`;
   } else {
     tbody.innerHTML = pagedTxs
       .map(
         (t) => `
       <tr class="hover:bg-slate-50">
-        <td class="p-3.5 font-bold text-slate-800">${t.invoiceNo}</td>
+        <td class="p-3.5 font-bold">
+          <button onclick="viewHistoryDetail(${t.id})" class="text-blue-600 hover:underline text-left">${t.invoiceNo}</button>
+        </td>
+        <td class="p-3.5 font-medium text-slate-700">${t.customerName || "Umum"}</td>
         <td class="p-3.5 text-xs text-slate-500">${new Date(t.date).toLocaleString("id-ID")}</td>
         <td class="p-3.5"><span class="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded-full font-medium">${t.paymentMethod}</span></td>
         <td class="p-3.5 font-bold">${formatRp(t.total)}</td>
-        <td class="p-3.5 text-right space-x-2 whitespace-nowrap">
-          <button onclick="viewHistoryDetail(${t.id})" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Detail</button>
-          <button onclick="reprint(${t.id})" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold">Cetak Ulang</button>
+        <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
+          <button onclick="viewHistoryDetail(${t.id})" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Detail</button>
+          <button onclick="reprint(${t.id})" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold">Cetak Ulang</button>
         </td>
       </tr>
     `
@@ -722,7 +743,6 @@ async function renderHistory() {
       .join("");
   }
 
-  // Update info & tombol paginasi
   const endIdx = Math.min(startIdx + historyLimit, totalData);
   document.getElementById("history-pagination-info").textContent =
     totalData === 0
@@ -733,34 +753,54 @@ async function renderHistory() {
   document.getElementById("btn-hist-next").disabled = historyPage >= totalPages;
 }
 
-async function viewHistoryDetail(txId) {
-  const tx = await db.transactions.get(txId);
-  if (!tx) return;
-  const items = await db.transactionItems.where("transactionId").equals(txId).toArray();
+function endOfDayFix(d) {
+  return d instanceof Date ? d : new Date(d);
+}
 
-  const itemsHtml = items
-    .map(
-      (i) => `
-      <div class="flex justify-between py-1.5 border-b border-slate-100 text-xs">
-        <div class="text-left">
-          <div class="font-semibold text-slate-800">${i.productName}</div>
-          <div class="text-slate-400">${i.qty} x ${formatRp(i.price)}</div>
-        </div>
-        <div class="font-semibold text-slate-800">${formatRp(i.subtotal)}</div>
-      </div>
-    `
-    )
-    .join("");
+async function viewHistoryDetail(txId) {
+  const tx = await db.transactions.get(Number(txId));
+  if (!tx) return;
+  const items = await db.transactionItems.where("transactionId").equals(Number(txId)).toArray();
+
+  const itemsHtml =
+    items.length === 0
+      ? `<div class="text-xs text-slate-400 text-center py-4">Detail barang tidak ditemukan.</div>`
+      : `<table class="w-full text-xs text-left">
+          <thead class="text-slate-400 border-b">
+            <tr>
+              <th class="py-1.5">Barang</th>
+              <th class="py-1.5 text-center">Qty</th>
+              <th class="py-1.5 text-right">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${items
+              .map(
+                (i) => `
+              <tr>
+                <td class="py-2">
+                  <div class="font-semibold text-slate-800">${i.productName}</div>
+                  <div class="text-[11px] text-slate-400">@ ${formatRp(i.price)}</div>
+                </td>
+                <td class="py-2 text-center font-semibold">${i.qty}</td>
+                <td class="py-2 text-right font-semibold text-slate-800">${formatRp(i.subtotal)}</td>
+              </tr>
+            `
+              )
+              .join("")}
+          </tbody>
+        </table>`;
 
   Swal.fire({
     title: `Detail ${tx.invoiceNo}`,
     html: `
       <div class="text-left space-y-3 mt-2">
         <div class="bg-slate-50 p-3 rounded-xl text-xs space-y-1 text-slate-600">
+          <div class="flex justify-between"><span>Atas Nama:</span><span class="font-semibold text-slate-800">${tx.customerName || "Umum"}</span></div>
           <div class="flex justify-between"><span>Waktu:</span><span class="font-semibold text-slate-800">${new Date(tx.date).toLocaleString("id-ID")}</span></div>
           <div class="flex justify-between"><span>Metode:</span><span class="font-semibold text-blue-600">${tx.paymentMethod}</span></div>
         </div>
-        <div class="max-h-48 overflow-y-auto px-1">${itemsHtml}</div>
+        <div class="max-h-52 overflow-y-auto px-1">${itemsHtml}</div>
         <div class="border-t pt-2.5 space-y-1 text-xs">
           <div class="flex justify-between text-slate-500"><span>Subtotal</span><span>${formatRp(tx.subtotal)}</span></div>
           ${tx.discount ? `<div class="flex justify-between text-slate-500"><span>Diskon</span><span>-${formatRp(tx.discount)}</span></div>` : ""}
@@ -776,8 +816,33 @@ async function viewHistoryDetail(txId) {
     denyButtonText: "Cetak Ulang",
     denyButtonColor: "#2563eb"
   }).then((res) => {
-    if (res.isDenied) reprint(txId);
+    if (res.isDenied) reprint(Number(txId));
   });
+}
+
+async function exportTransactionsExcel() {
+  const txs = await db.transactions.toArray();
+  if (txs.length === 0) {
+    return Swal.fire("Data Kosong", "Belum ada transaksi untuk diexport.", "info");
+  }
+
+  const rows = txs.map((t) => ({
+    "No. Struk": t.invoiceNo,
+    "Atas Nama": t.customerName || "Umum",
+    "Tanggal": new Date(t.date).toLocaleString("id-ID"),
+    "Metode": t.paymentMethod,
+    "Subtotal": t.subtotal,
+    "Diskon": t.discount || 0,
+    "Pajak": t.tax || 0,
+    "Total": t.total,
+    "Bayar": t.cash,
+    "Kembalian": t.change
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(rows);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Laporan Transaksi");
+  XLSX.writeFile(workbook, `laporan-transaksi-pos-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 async function reprint(txId) {

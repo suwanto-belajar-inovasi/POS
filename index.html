@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>POS Kasir Pro - Offline</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#0f172a" />
@@ -18,7 +18,7 @@
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
-    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+    body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-tap-highlight-color: transparent; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
@@ -34,7 +34,7 @@
     }
   </style>
 </head>
-<body class="bg-slate-100 text-slate-800 h-screen flex flex-col md:flex-row overflow-hidden">
+<body class="bg-slate-100 text-slate-800 h-[100dvh] flex flex-col md:flex-row overflow-hidden">
 
   <!-- Sidebar (Desktop/Tablet) -->
   <aside class="hidden md:flex flex-col w-60 bg-slate-900 text-white shrink-0">
@@ -114,14 +114,15 @@
             </h2>
             <button onclick="clearCart()" class="text-xs text-red-500 hover:text-red-700 font-medium">Kosongkan</button>
           </div>
-<!-- Input Atas Nama / Pelanggan -->
+
+          <!-- Input Atas Nama / Pelanggan -->
           <div class="px-4 pt-3 pb-1">
             <div class="relative">
               <i data-lucide="user" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
               <input type="text" id="customer-name" placeholder="Atas Nama / Pelanggan (default: Umum)" class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
-          
+
           <div id="cart-items" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm max-h-56 lg:max-h-none"></div>
 
           <div class="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
@@ -178,9 +179,14 @@
         </div>
       </section>
 
-      <!-- TAB 2: PRODUK & STOK -->
+      <!-- TAB 2: PRODUK & STOK (Struktur sudah diperbaiki) -->
       <section id="tab-produk" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Manajemen Produk</h2>
+            <p class="text-xs text-slate-500">Kelola daftar barang, harga modal, harga jual, dan stok.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
             <button onclick="downloadProductTemplate()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5">
               <i data-lucide="file-down" class="w-4 h-4"></i> Template Excel
             </button>
@@ -188,11 +194,12 @@
               <i data-lucide="file-up" class="w-4 h-4"></i> Import Excel (.xlsx)
               <input type="file" accept=".xlsx,.xls" onchange="importProductsExcel(event)" class="hidden" />
             </label>
-            <button onclick="openProductModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
+            <button onclick="openProductModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2">
               <i data-lucide="plus" class="w-4 h-4"></i> Tambah Produk
             </button>
           </div>
         </div>
+
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
           <table class="w-full text-sm text-left">
             <thead class="bg-slate-50 text-slate-500 border-b">
@@ -210,31 +217,34 @@
         </div>
       </section>
 
-     <!-- TAB 3: RIWAYAT TRANSAKSI -->
+      <!-- TAB 3: RIWAYAT TRANSAKSI (Responsif Desktop Tabel + Mobile Kartu) -->
       <section id="tab-riwayat" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h2 class="text-xl font-bold text-slate-900">Riwayat Transaksi</h2>
-          <button onclick="exportTransactionsExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 w-fit">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Riwayat Transaksi</h2>
+            <p class="text-xs text-slate-500" id="history-summary-subtitle">Total 0 transaksi • Omzet Rp 0</p>
+          </div>
+          <button onclick="exportTransactionsExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 w-full sm:w-fit shadow-sm">
             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Excel (.xlsx)
           </button>
         </div>
 
-        <!-- Bar Filter Periode, Pencarian No. Struk, & Limit Data -->
+        <!-- Bar Filter Periode, Pencarian, & Limit -->
         <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:flex-row gap-3 justify-between items-stretch lg:items-center">
-          <div class="inline-flex flex-wrap bg-slate-100 p-1 rounded-xl text-xs font-semibold">
-            <button onclick="setHistoryPeriod('all')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="all">Semua</button>
-            <button onclick="setHistoryPeriod('today')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="today">Hari Ini</button>
-            <button onclick="setHistoryPeriod('week')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="week">Minggu Ini</button>
-            <button onclick="setHistoryPeriod('month')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="month">Bulan Ini</button>
-            <button onclick="setHistoryPeriod('year')" class="hist-period-btn px-3 py-1.5 rounded-lg transition" data-period="year">Tahun Ini</button>
+          <div class="flex overflow-x-auto no-scrollbar bg-slate-100 p-1 rounded-xl text-xs font-semibold gap-1">
+            <button onclick="setHistoryPeriod('all')" class="hist-period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="all">Semua</button>
+            <button onclick="setHistoryPeriod('today')" class="hist-period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="today">Hari Ini</button>
+            <button onclick="setHistoryPeriod('week')" class="hist-period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="week">Minggu Ini</button>
+            <button onclick="setHistoryPeriod('month')" class="hist-period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="month">Bulan Ini</button>
+            <button onclick="setHistoryPeriod('year')" class="hist-period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="year">Tahun Ini</button>
           </div>
 
           <div class="flex flex-col sm:flex-row gap-2">
-            <div class="relative flex-1 sm:w-56">
+            <div class="relative flex-1 sm:w-60">
               <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
               <input type="text" id="history-search" oninput="historyPage = 1; renderHistory();" placeholder="Cari No. Struk / Atas Nama..." class="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
-            <div class="flex items-center gap-2 text-xs text-slate-600">
+            <div class="flex items-center justify-between sm:justify-start gap-2 text-xs text-slate-600">
               <span>Tampilkan:</span>
               <select id="history-limit" onchange="changeHistoryLimit()" class="border border-slate-200 rounded-xl px-2.5 py-2 font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="10">10</option>
@@ -246,47 +256,52 @@
           </div>
         </div>
 
-        <!-- Tabel Riwayat -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
-          <table class="w-full text-sm text-left">
-            <thead class="bg-slate-50 text-slate-500 border-b">
-              <tr>
-                <th class="p-3.5 font-semibold">No. Struk</th>
-                <th class="p-3.5 font-semibold">Atas Nama</th>
-                <th class="p-3.5 font-semibold">Waktu</th>
-                <th class="p-3.5 font-semibold">Metode</th>
-                <th class="p-3.5 font-semibold">Total</th>
-                <th class="p-3.5 font-semibold text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="history-table-body" class="divide-y divide-slate-100"></tbody>
-          </table>
+        <!-- Kontainer Data Riwayat -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <!-- Tampilan Tabel (Desktop & Tablet) -->
+          <div class="hidden sm:block overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-slate-50 text-slate-500 border-b">
+                <tr>
+                  <th class="p-3.5 font-semibold">No. Struk</th>
+                  <th class="p-3.5 font-semibold">Atas Nama</th>
+                  <th class="p-3.5 font-semibold">Waktu</th>
+                  <th class="p-3.5 font-semibold">Metode</th>
+                  <th class="p-3.5 font-semibold">Total</th>
+                  <th class="p-3.5 font-semibold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+
+          <!-- Tampilan Kartu (Khusus HP agar nyaman tanpa scroll samping) -->
+          <div id="history-card-body" class="sm:hidden divide-y divide-slate-100"></div>
 
           <!-- Paginasi -->
-          <div class="p-3.5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+          <div class="p-3.5 bg-slate-50/50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
             <div id="history-pagination-info">Menampilkan 0 dari 0 transaksi</div>
             <div class="flex items-center gap-1.5">
-              <button id="btn-hist-prev" onclick="changeHistoryPage(-1)" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
-              <span id="history-page-label" class="px-2 font-bold text-slate-700">Hal 1</span>
-              <button id="btn-hist-next" onclick="changeHistoryPage(1)" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed">Berikutnya</button>
+              <button id="btn-hist-prev" onclick="changeHistoryPage(-1)" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed">Sebelumnya</button>
+              <span id="history-page-label" class="px-2 font-bold text-slate-700">Hal 1 / 1</span>
+              <button id="btn-hist-next" onclick="changeHistoryPage(1)" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed">Berikutnya</button>
             </div>
           </div>
         </div>
       </section>
 
-<!-- TAB 4: LAPORAN & GRAFIK -->
+      <!-- TAB 4: LAPORAN & GRAFIK -->
       <section id="tab-laporan" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-5">
-        <!-- Header & Filter Periode -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 class="text-xl font-bold text-slate-900">Ringkasan Penjualan</h2>
             <p id="report-period-subtitle" class="text-xs text-slate-500">Perbandingan Hari Ini vs Kemarin</p>
           </div>
-          <div class="inline-flex bg-white p-1 rounded-xl border border-slate-200 shadow-sm text-xs font-semibold">
-            <button onclick="setReportPeriod('today')" class="period-btn px-3 py-1.5 rounded-lg transition" data-period="today">Hari Ini</button>
-            <button onclick="setReportPeriod('week')" class="period-btn px-3 py-1.5 rounded-lg transition" data-period="week">Minggu Ini</button>
-            <button onclick="setReportPeriod('month')" class="period-btn px-3 py-1.5 rounded-lg transition" data-period="month">Bulan Ini</button>
-            <button onclick="setReportPeriod('year')" class="period-btn px-3 py-1.5 rounded-lg transition" data-period="year">Tahun Ini</button>
+          <div class="inline-flex overflow-x-auto no-scrollbar bg-white p-1 rounded-xl border border-slate-200 shadow-sm text-xs font-semibold gap-1">
+            <button onclick="setReportPeriod('today')" class="period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="today">Hari Ini</button>
+            <button onclick="setReportPeriod('week')" class="period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="week">Minggu Ini</button>
+            <button onclick="setReportPeriod('month')" class="period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="month">Bulan Ini</button>
+            <button onclick="setReportPeriod('year')" class="period-btn shrink-0 px-3 py-1.5 rounded-lg transition" data-period="year">Tahun Ini</button>
           </div>
         </div>
 
@@ -320,11 +335,11 @@
           </div>
         </div>
 
-        <!-- Grafik dengan Pilihan Jenis Diagram -->
+        <!-- Grafik -->
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
             <h3 id="chart-title" class="font-bold text-sm text-slate-800">Grafik Omzet</h3>
-            <div class="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+            <div class="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-semibold w-fit">
               <button onclick="setChartType('bar')" class="chart-type-btn px-3 py-1 rounded-lg flex items-center gap-1 transition" data-type="bar">
                 <i data-lucide="bar-chart-2" class="w-3.5 h-3.5"></i> Batang
               </button>
@@ -341,7 +356,6 @@
 
         <!-- Grid Bawah: 5 Produk Terlaris & Stok Menipis -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <!-- 5 Produk Terlaris -->
           <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
             <div class="flex items-center justify-between mb-3 border-b pb-2">
               <h3 class="font-bold text-sm flex items-center gap-2">
@@ -352,7 +366,6 @@
             <div id="top-products-list" class="space-y-2.5 text-sm"></div>
           </div>
 
-          <!-- Stok Menipis -->
           <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
             <div class="flex items-center justify-between mb-3 border-b pb-2">
               <h3 class="font-bold text-sm flex items-center gap-2">
@@ -369,7 +382,6 @@
       <section id="tab-pengaturan" class="tab-content hidden p-4 max-w-3xl mx-auto space-y-4">
         <h2 class="text-xl font-bold">Pengaturan Toko & Data</h2>
 
-        <!-- Identitas Struk -->
         <form onsubmit="saveSettings(event)" class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
           <h3 class="font-bold text-sm border-b pb-2">Identitas Struk</h3>
           <div class="grid sm:grid-cols-2 gap-3 text-sm">
@@ -404,7 +416,6 @@
           </div>
         </form>
 
-        <!-- Pengaturan QRIS -->
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
           <h3 class="font-bold text-sm border-b pb-2">Pengaturan QRIS Toko</h3>
           <p class="text-xs text-slate-500">Pilih salah satu: masukkan <b>String QRIS</b> (untuk QRIS Dinamis otomatis berisi nominal) atau upload <b>Gambar QRIS</b> toko Anda.</p>
@@ -423,7 +434,6 @@
           </div>
         </div>
 
-        <!-- Backup & Restore -->
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
           <h3 class="font-bold text-sm border-b pb-2">Backup & Restore Database</h3>
           <p class="text-xs text-slate-500">Simpan file <b>.json</b> ke Google Drive atau WhatsApp Anda sebagai cadangan data offline.</p>

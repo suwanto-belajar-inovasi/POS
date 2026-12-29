@@ -7,7 +7,13 @@ db.version(1).stores({
   transactionItems: "++id, transactionId, productId, productName, qty, price, buyPrice, subtotal",
   settings: "key"
 });
-
+// Tambahkan di bawah db.version(1).stores({...});
+db.version(2).stores({
+  products: "++id, name, sku, category, buyPrice, sellPrice, stock",
+  transactions: "++id, invoiceNo, customerName, date, subtotal, discount, tax, total, cash, change, paymentMethod",
+  transactionItems: "++id, transactionId, productId, productName, qty, price, buyPrice, subtotal",
+  settings: "key"
+});
 // Seed data awal jika database baru pertama kali dibuat
 db.on("populate", async () => {
   await db.settings.bulkAdd([

@@ -114,7 +114,14 @@
             </h2>
             <button onclick="clearCart()" class="text-xs text-red-500 hover:text-red-700 font-medium">Kosongkan</button>
           </div>
-
+<!-- Input Atas Nama / Pelanggan -->
+          <div class="px-4 pt-3 pb-1">
+            <div class="relative">
+              <i data-lucide="user" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
+              <input type="text" id="customer-name" placeholder="Atas Nama / Pelanggan (default: Umum)" class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+          </div>
+          
           <div id="cart-items" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm max-h-56 lg:max-h-none"></div>
 
           <div class="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
@@ -173,15 +180,13 @@
 
       <!-- TAB 2: PRODUK & STOK -->
       <section id="tab-produk" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
-        <div class="flex flex-wrap justify-between items-center gap-2">
-          <h2 class="text-xl font-bold">Manajemen Produk</h2>
-          <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2">
             <button onclick="downloadProductTemplate()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5">
-              <i data-lucide="file-down" class="w-4 h-4"></i> Template
+              <i data-lucide="file-down" class="w-4 h-4"></i> Template Excel
             </button>
             <label class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-              <i data-lucide="file-up" class="w-4 h-4"></i> Import Excel/CSV
-              <input type="file" accept=".xlsx,.xls,.csv" onchange="importProductsExcel(event)" class="hidden" />
+              <i data-lucide="file-up" class="w-4 h-4"></i> Import Excel (.xlsx)
+              <input type="file" accept=".xlsx,.xls" onchange="importProductsExcel(event)" class="hidden" />
             </label>
             <button onclick="openProductModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
               <i data-lucide="plus" class="w-4 h-4"></i> Tambah Produk
@@ -209,8 +214,8 @@
       <section id="tab-riwayat" class="tab-content hidden p-4 max-w-6xl mx-auto space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h2 class="text-xl font-bold text-slate-900">Riwayat Transaksi</h2>
-          <button onclick="exportTransactionsCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 w-fit">
-            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export CSV
+          <button onclick="exportTransactionsExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 w-fit">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Excel (.xlsx)
           </button>
         </div>
 
@@ -227,7 +232,7 @@
           <div class="flex flex-col sm:flex-row gap-2">
             <div class="relative flex-1 sm:w-56">
               <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
-              <input type="text" id="history-search" oninput="historyPage = 1; renderHistory();" placeholder="Cari No. Struk..." class="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input type="text" id="history-search" oninput="historyPage = 1; renderHistory();" placeholder="Cari No. Struk / Atas Nama..." class="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div class="flex items-center gap-2 text-xs text-slate-600">
               <span>Tampilkan:</span>
@@ -247,6 +252,7 @@
             <thead class="bg-slate-50 text-slate-500 border-b">
               <tr>
                 <th class="p-3.5 font-semibold">No. Struk</th>
+                <th class="p-3.5 font-semibold">Atas Nama</th>
                 <th class="p-3.5 font-semibold">Waktu</th>
                 <th class="p-3.5 font-semibold">Metode</th>
                 <th class="p-3.5 font-semibold">Total</th>

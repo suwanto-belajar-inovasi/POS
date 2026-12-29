@@ -1,5 +1,5 @@
 // sw.js
-const CACHE_NAME = "pos-pro-v4";
+const CACHE_NAME = "pos-pro-v5";
 
 const LOCAL_ASSETS = [
   "./",
